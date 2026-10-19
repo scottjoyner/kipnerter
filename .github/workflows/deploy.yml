@@ -317,6 +317,7 @@ jobs:
 
       - name: Validate and prebuild candidate before active cutover
         env:
+          KIPNERTER_RELEASE_SHA: ${{ github.sha }}
           TARGET: ${{ steps.target.outputs.host }}
           USER: ${{ steps.target.outputs.user }}
           ENVIRONMENT: ${{ inputs.environment }}
@@ -344,7 +345,7 @@ jobs:
             exit 1
           }
           tailscale ssh "$USER@$TARGET" \
-            "cd /opt/kipnerter/releases/$GITHUB_SHA && docker compose -p $PROJECT -f docker-compose.yml -f compose.spatial.yml $EXTRA --profile edge config >/dev/null && docker compose -p $PROJECT -f docker-compose.yml -f compose.spatial.yml $EXTRA --profile edge build --pull"
+            "cd /opt/kipnerter/releases/$GITHUB_SHA && export KIPNERTER_RELEASE_SHA=$GITHUB_SHA && docker compose -p $PROJECT -f docker-compose.yml -f compose.spatial.yml $EXTRA --profile edge config >/dev/null && docker compose -p $PROJECT -f docker-compose.yml -f compose.spatial.yml $EXTRA --profile edge build --pull"
 
       - name: Atomically select the prepared revision and deploy
         env:
@@ -392,7 +393,7 @@ jobs:
           else
             echo "::error::Invalid deployment environment"; exit 1
           fi
-          python3 scripts/verify_portal_release.py --public-url "$PUBLIC_ORIGIN" --api-url "$API_ORIGIN" --attempts 30 --interval 10
+          python3 scripts/verify_portal_release.py --public-url "$PUBLIC_ORIGIN" --api-url "$API_ORIGIN" --expected-sha "$GITHUB_SHA" --attempts 30 --interval 10
           # Read env as data, not as shell code. Never print the bearer secret.
           # This variable has exactly two values chosen in this workflow.
           tailscale ssh "$USER@$TARGET" "KIPNERTER_ENV=$ENVIRONMENT /bin/bash -se" <<'REMOTE'

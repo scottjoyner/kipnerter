@@ -192,7 +192,7 @@ class SourcePinnedReleaseTests(unittest.TestCase):
         self.assertIn('python3 - confirm --root /opt/kipnerter', workflow)
         self.assertIn('python3 - status --root /opt/kipnerter', workflow)
         self.assertIn('if: success()', workflow)
-        self.assertIn('cd /opt/kipnerter/releases/$GITHUB_SHA && docker compose', workflow)
+        self.assertIn('cd /opt/kipnerter/releases/$GITHUB_SHA && export KIPNERTER_RELEASE_SHA=$GITHUB_SHA && docker compose', workflow)
         self.assertIn('up -d --no-build --remove-orphans', workflow)
         prebuild = workflow.split('      - name: Validate and prebuild candidate before active cutover')[1].split('      - name: Atomically select the prepared revision and deploy')[0]
         self.assertIn('build --pull', prebuild)

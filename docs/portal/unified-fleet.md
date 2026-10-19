@@ -909,3 +909,29 @@ staging nor production cutover, database backup/restore, schema downgrade,
 real Tailscale OIDC authorization, nor managed legacy-host migration has been
 rehearsed on an approved deployment host. Both exact-SHA operator approvals
 remain external to this change.
+
+### October 19 — exact-source verification before release confirmation
+
+An extra check found that /chat returning HTTP 200 with healthy APIs and a
+configured Tailscale provider could still reflect an **old deployment**.
+Such a stale response must not authorize a promotion.
+
+The portal and platform API now offer public metadata-only, no-cache
+release endpoints: GET /api/release and GET /api/v1/release. Each returns an
+immutable source label and the exact 40-character KIPNERTER_RELEASE_SHA
+embedded as a Docker build ARG/ENV. They return HTTP 503 when the revision
+is invalid or unconfigured, and expose no model metadata or credentials.
+
+Both images are built with an explicit source SHA during the *prebuild* step,
+before the active revision is switched. The strict release verifier requires
+the new exact SHA from **both** deployed services, in addition to the
+anonymous-auth rejection and OIDC provider checks. An older build, wrong
+source, redirect or missing revision causes RELEASE HOLD and leaves the
+pending-promotion marker intact.
+
+This is application-build evidence only: it does not attest the separately
+pinned spatial-API source, a real OIDC browser flow, or DB/MinIO state.
+Synthetic end-to-end smoke tests check both running revision routes and
+their no-cache headers, while unit tests reject stale-but-healthy builds.
+The anonymous-host CI check verifies that a missing release SHA returns
+HTTP 503 instead of manufacturing an apparently valid deployment.
