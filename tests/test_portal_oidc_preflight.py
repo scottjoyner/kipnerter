@@ -49,6 +49,23 @@ class OidcPreflightTests(unittest.TestCase):
                     return data
                 validate(ORIGIN, "https://kipnerter.com", tampered)
 
+    def test_missing_or_non_string_oidc_endpoints_denied(self):
+        """Discovery documents with absent or malformed required endpoints fail closed."""
+        for key in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
+            for value in (None, 7, ""):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    def tampered(url, key=key, value=value):
+                        data = sample(url)
+                        data[key] = value
+                        return data
+                    validate(ORIGIN, "https://kipnerter.com", tampered)
+            with self.subTest(key=key, case="missing"), self.assertRaises(ValueError):
+                def missing(url, key=key):
+                    data = sample(url)
+                    data.pop(key)
+                    return data
+                validate(ORIGIN, "https://kipnerter.com", missing)
+
 
 if __name__ == "__main__":
     unittest.main()
