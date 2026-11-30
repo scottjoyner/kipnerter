@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { endpointConfig, isLoaded, completeFleetChat, validateMessages, fitNodeContext, discoverFleetNodes, fleetRuntimeSnapshot } from "../lib/lfm3-fleet.mjs";
+import { endpointConfig, isLoaded, endpointReady, completeFleetChat, validateMessages, fitNodeContext, discoverFleetNodes, fleetRuntimeSnapshot } from "../lib/lfm3-fleet.mjs";
 
 const node = { name: "joyner", baseUrl: "http://100.83.215.83:1234", model: "liquid/lfm3-1.7b-q4", adapter: "lmstudio", maxInflight: 2 };
 const body = [{ role: "user", content: "Hello" }];
@@ -384,4 +384,34 @@ test("an otherwise too-long CPU request remains eligible for fitting GPU context
   assert.equal(result.status,200);
   assert.equal(result.runtime,gpu.name);
   assert.equal(calls.filter(x=>x.includes("/chat/completions")).length,1);
+});
+
+test("embedding catalog entries cannot be credited as the loaded LFM3 chat model", async () => {
+  // LM Studio catalogs list embedding models alongside LLMs. Use a fresh
+  // state key so this case stays isolated from the shared router cooldowns.
+  const gateNode = { ...node, name: "embedding-capability-gate" };
+  // A tempting entry that shares the configured model key AND advertises a
+  // loaded instance must still be rejected on capability type alone.
+  const embedding = {
+    key: gateNode.model, type: "embedding", loaded_instances: [{ id: gateNode.model }],
+  };
+  assert.equal(isLoaded(embedding, gateNode), false,
+    "an embedding model must never qualify the chat runtime");
+  assert.equal(isLoaded(null, gateNode), false);
+  // Native LM Studio 'key' and OpenAI-compatible top-level 'id' handles both
+  // map to the configured model; only a non-embedding entry may count.
+  assert.equal(isLoaded({ id: gateNode.model, loaded_instances: [{ id: "other" }] }, gateNode), true);
+  // The gate holds at the admission boundary, not just in the helper: a model
+  // list whose only match is an embedding entry reports not-ready and no
+  // generation request is ever dispatched.
+  let generationCalls = 0;
+  const fetchImpl = async url => {
+    if (url.endsWith("/api/v1/models")) return Response.json({ models: [embedding] });
+    generationCalls++;
+    return Response.json({ choices: [{ message: { content: "should not happen" } }] });
+  };
+  assert.equal(await endpointReady(gateNode, { fetchImpl }), false);
+  const result = await completeFleetChat(body, { nodes: [gateNode], fetchImpl });
+  assert.equal(result.status, 503);
+  assert.equal(generationCalls, 0, "an embedding-only catalog must not trigger generation");
 });
