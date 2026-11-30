@@ -66,6 +66,21 @@ class OidcPreflightTests(unittest.TestCase):
                     return data
                 validate(ORIGIN, "https://kipnerter.com", missing)
 
+    def test_oidc_endpoint_userinfo_query_fragment_denied(self):
+        """Endpoint URLs with embedded credentials, query, or fragment fail closed."""
+        for key in ("authorization_endpoint", "token_endpoint", "jwks_uri"):
+            for value in (
+                "https://evil.com@idp.tailcb8954.ts.net/authorize",
+                ORIGIN + "/token?next=https://evil.com",
+                ORIGIN + "/jwks#fragment",
+            ):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    def tampered(url, key=key, value=value):
+                        data = sample(url)
+                        data[key] = value
+                        return data
+                    validate(ORIGIN, "https://kipnerter.com", tampered)
+
 
 if __name__ == "__main__":
     unittest.main()
