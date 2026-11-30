@@ -2,7 +2,6 @@ import hmac
 import os
 import time
 from dataclasses import dataclass
-from typing import Iterable
 
 import httpx
 from fastapi import HTTPException, Request, Response, status
