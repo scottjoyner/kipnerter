@@ -78,3 +78,13 @@ test("malformed rows, untrusted arrays and overlong response strings fail closed
   assert.throws(() => projectControlPlaneSection("models",
     {...fixtures.models,observer_observed_at:["bad"]}), /invalid model observer/);
 });
+
+test("native capacity strips unapproved fields and does not imply routing", () => {
+  const doc = structuredClone(fixtures.models);
+  doc.native_capacity = {observed_at:new Date().toISOString(),admission_applied:false,runtimes:[0,1,2,3].map(i=>({runtime_id:`runtime-${i}`,model_id:`model-${i}`,capacity_verified:true,parallel_slots:2,idle_slots:1,context_per_slot:16384,private_url:"never-export"}))};
+  const out=projectControlPlaneSection("models",doc);
+  assert.equal(out.native_capacity.runtimes[0].context_per_slot,16384);
+  assert.doesNotMatch(JSON.stringify(out),/never-export/);
+  doc.native_capacity.admission_applied=true;
+  assert.throws(()=>projectControlPlaneSection("models",doc),/invalid native capacity/);
+});

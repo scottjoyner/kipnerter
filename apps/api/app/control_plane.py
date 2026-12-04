@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request, Response
 import httpx
 from .gateway import require_gateway_token, service_health
 from .registry import services
+from .native_capacity_observer import EXPECTED
 
 router = APIRouter(prefix="/api/v1/control-plane", tags=["control-plane"])
 AGENTS = ("assistx", "sophia", "hermes", "opencode", "fleet-monitor", "lmstudio")
@@ -28,6 +29,7 @@ def _observer_is_fresh(payload, path, now=None):
         "/v1/assistx-fleet": "assistx_local_inventory",
         "/v1/runtime-catalog": "lmstudio_native_catalog",
         "/v1/fleet-runtime": "fleet_runtime_inventory",
+        "/v1/native-capacity": "native_slot_observation",
     }
     if path not in expected or not isinstance(payload, dict) or payload.get("source") != expected[path]:
         return False
@@ -39,7 +41,8 @@ def _observer_is_fresh(payload, path, now=None):
         if observed.tzinfo is None:
             return False
         checked = now or datetime.now(timezone.utc)
-        return checked - timedelta(seconds=90) <= observed.astimezone(timezone.utc) <= checked + timedelta(seconds=10)
+        max_age = 660 if path == "/v1/native-capacity" else 90
+        return checked - timedelta(seconds=max_age) <= observed.astimezone(timezone.utc) <= checked + timedelta(seconds=10)
     except ValueError:
         return False
 
@@ -192,14 +195,45 @@ async def nodes(request: Request, response: Response):
         "nodes": list(by_name.values())[:100],
     }
 
+def _capacity_projection(payload):
+    if not _observer_is_fresh(payload, "/v1/native-capacity") or payload.get("admission_applied") is not False:
+        return None
+    rows = payload.get("runtimes")
+    if not isinstance(rows, list) or len(rows) != len(EXPECTED):
+        return None
+    out = []
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        ident = row.get("runtime_id")
+        if not isinstance(ident, str) or ident not in EXPECTED or ident in seen or row.get("model_id") != EXPECTED[ident]:
+            return None
+        seen.add(ident)
+        verified = row.get("capacity_verified")
+        if type(verified) is not bool:
+            return None
+        slots, ctx, idle = (row.get(k) for k in ("parallel_slots", "context_per_slot", "idle_slots"))
+        if verified:
+            if any(type(x) is not int for x in (slots, ctx, idle)) or not (1 <= slots <= 64 and 1 <= ctx <= 2000000 and 0 <= idle <= slots):
+                return None
+        elif any(x is not None for x in (slots, ctx, idle)):
+            return None
+        out.append({"runtime_id": ident, "model_id": EXPECTED[ident], "capacity_verified": verified,
+                    "parallel_slots": slots, "context_per_slot": ctx, "idle_slots": idle})
+    return {"observed_at": payload["observed_at"], "runtimes": out, "admission_applied": False}
+
+
 @router.get("/models")
 async def model_inventory(request: Request, response: Response):
     _authorize(request, response)
-    assistx, runtime, offhost = await asyncio.gather(
+    assistx, runtime, offhost, capacity = await asyncio.gather(
         _tailscale_read("/v1/assistx-fleet"),
         _tailscale_read("/v1/runtime-catalog"),
         _tailscale_read("/v1/fleet-runtime"),
+        _tailscale_read("/v1/native-capacity"),
     )
+    capacity = _capacity_projection(capacity)
     assistx_valid = isinstance(assistx, dict) and isinstance(assistx.get("models"), list)
     runtime_valid = isinstance(runtime, dict) and isinstance(runtime.get("models"), list)
     result = []
@@ -249,6 +283,7 @@ async def model_inventory(request: Request, response: Response):
         "fleet_runtime_status": "reported" if isinstance(offhost, dict) and isinstance(offhost.get("nodes"),list) else "unavailable",
         "fleet_runtime_observed_at": offhost.get("observed_at") if isinstance(offhost, dict) else None,
         "fleet_runtime_nodes": offhost["nodes"][:6] if isinstance(offhost,dict) and isinstance(offhost.get("nodes"),list) else [],
+        "native_capacity": capacity,
     }
 
 
