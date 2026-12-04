@@ -13,7 +13,7 @@ const SECTION = Object.freeze({
     row: ["name", "source", "models", "last_seen", "inflight", "tailscale_online"] },
   models: { key: "models", limit: 100,
     top: ["status", "source", "assistx_status", "runtime_status", "observer_observed_at",
-          "fleet_runtime_status", "fleet_runtime_observed_at", "fleet_runtime_nodes"],
+          "fleet_runtime_status", "fleet_runtime_observed_at", "fleet_runtime_nodes", "native_capacity"],
     row: ["id", "name", "nodes", "source", "status", "loaded_instances", "independently_verified"] },
   traces: { key: "traces", limit: 25,
     top: ["status", "source", "observer_observed_at", "last_event_at"],
@@ -61,6 +61,22 @@ function runtimeNode(row) {
   output.processes = runtimeEntry(row.processes, ["status", "llama_server_count", "lmstudio_child_count"]);
   return output;
 }
+function nativeCapacity(value) {
+  if (value === null) return null;
+  if (!isRecord(value) || value.admission_applied !== false || typeof value.observed_at !== "string" || !Array.isArray(value.runtimes) || value.runtimes.length !== 4) throw new TypeError("invalid native capacity");
+  const age = Date.now() - Date.parse(value.observed_at);
+  if (!Number.isFinite(age) || age > 660000 || age < -10000) return null;
+  const seen = new Set();
+  const runtimes = value.runtimes.map(row => {
+    const r = pick(row, ["runtime_id", "model_id", "capacity_verified", "parallel_slots", "context_per_slot", "idle_slots"]);
+    if (typeof r.runtime_id !== "string" || !/^[a-z0-9-]{1,80}$/.test(r.runtime_id) || seen.has(r.runtime_id) || typeof r.model_id !== "string" || !/^[a-z0-9.-]{1,120}$/.test(r.model_id) || typeof r.capacity_verified !== "boolean") throw new TypeError("invalid capacity identity");
+    seen.add(r.runtime_id);
+    const counts = [r.parallel_slots, r.context_per_slot, r.idle_slots];
+    if (r.capacity_verified ? (!counts.every(Number.isInteger) || r.parallel_slots < 1 || r.parallel_slots > 64 || r.context_per_slot < 1 || r.context_per_slot > 2000000 || r.idle_slots < 0 || r.idle_slots > r.parallel_slots) : counts.some(x => x !== null)) throw new TypeError("invalid slot capacity");
+    return r;
+  });
+  return {observed_at: value.observed_at, admission_applied: false, runtimes};
+}
 export function projectControlPlaneSection(section, document) {
   const spec = Object.hasOwn(SECTION, section) ? SECTION[section] : null;
   if (!spec || !isRecord(document)) throw new TypeError("unsupported control-plane section");
@@ -75,6 +91,8 @@ export function projectControlPlaneSection(section, document) {
       const obs = document[field];
       if (!isRecord(obs)) throw new TypeError("invalid model observer reading");
       out[field] = pick(obs, ["assistx", "lmstudio"]);
+    } else if (section === "models" && field === "native_capacity") {
+      out[field] = nativeCapacity(document[field]);
     } else if (section === "models" && field === "fleet_runtime_nodes") {
       const runtime = document[field];
       if (!Array.isArray(runtime) || runtime.length > 6) throw new TypeError("unbounded fleet witnesses");

@@ -23,3 +23,12 @@ def test_denied(tmp_path,kind):
     write(p,r)
     if kind=='tamper':p.write_text(p.read_text().replace('16384','16385'))
     with pytest.raises(ValueError):native_capacity(p,now)
+
+
+def test_gateway_capacity_projection(tmp_path):
+    from app.control_plane import _capacity_projection
+    now=datetime.now(timezone.utc);p=tmp_path/'receipt';write(p,fixture(now));v=native_capacity(p,now)
+    assert _capacity_projection(v)['runtimes'][0]['parallel_slots']==2
+    v['runtimes'][0]['private_url']='never-export'
+    assert 'never-export' not in str(_capacity_projection(v))
+    v['admission_applied']=True;assert _capacity_projection(v) is None
