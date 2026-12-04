@@ -1,0 +1,39 @@
+name: Web dependency repair rehearsal
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/web-next-security-rehearsal-20261204'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Resolve exact patched dependency
+        run: npm install --package-lock-only --ignore-scripts --save-exact --no-audit --no-fund next@16.5.0
+      - name: Capture generated manifest and lock
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          for (const file of ['package.json', 'package-lock.json']) {
+            const bytes = fs.readFileSync(file);
+            const encoded = bytes.toString('base64');
+            console.log('LOCK_BEGIN ' + file + ' ' + bytes.length + ' ' + crypto.createHash('sha256').update(bytes).digest('hex'));
+            for (let i=0; i<encoded.length; i+=1000) console.log('LOCK_PART ' + encoded.slice(i,i+1000));
+            console.log('LOCK_END ' + file);
+          }
+          JS
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=moderate
+      - run: node --test tests/*.test.mjs
+      - run: npm run build
