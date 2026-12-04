@@ -2,8 +2,8 @@
 // No network access, credentials, owner assertion, or execution grant here.
 // A future server-side bridge must independently bind the authenticated OIDC
 // subject to the upstream owner before using either request.
-const HANDLE = /^model:v1:[0-9a-f]{32}$/;
-const REQUEST = /^kmr:[0-9a-f]{32}$/;
+const HANDLE = /^model:v1:[0-9a-f]{32}$(?![\s\S])/;
+const REQUEST = /^kmr:[0-9a-f]{32}$(?![\s\S])/;
 const STATES = Object.freeze({
   staged: "Staged · execution not authorized",
   queued: "Reported queued · execution unverified",
