@@ -30,7 +30,8 @@ export function prepareStagedRequest({requestId, modelHandle, messages, temperat
       !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 32768) {
     throw new TypeError("Invalid staged request");
   }
-  const copy = messages.map(message => {
+  // Array.from visits sparse entries; map would serialize holes as null.
+  const copy = Array.from(messages, message => {
     if (!exactKeys(message, ["role", "content"]) ||
         !["system", "user", "assistant"].includes(message.role) ||
         typeof message.content !== "string" || message.content.length < 1 ||
@@ -54,7 +55,7 @@ export function decodeStagedStatus(payload, requestId) {
   if (!matches(requestId, REQUEST) ||
       !exactKeys(payload, ["schema_version", "request_id", "state", "completion_verified", "execution_authorized"]) ||
       payload.schema_version !== 1 || payload.request_id !== requestId ||
-      !Object.hasOwn(STATES, payload.state) || typeof payload.state !== "string" ||
+      typeof payload.state !== "string" || !Object.hasOwn(STATES, payload.state) ||
       payload.completion_verified !== false || payload.execution_authorized !== false) {
     throw new TypeError("Unverified staged status");
   }
