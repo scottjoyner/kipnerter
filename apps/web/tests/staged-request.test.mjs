@@ -43,3 +43,10 @@ test("foreign, privileged, malformed and unexpected receipts fail closed", () =>
     assert.throws(() => decodeStagedStatus({...receipt(), ...changes}, requestId));
   }
 });
+
+test("sparse message arrays cannot serialize null messages", () => {
+  assert.throws(() => prepareStagedRequest({...input(), messages: new Array(1)}));
+  const messages = [{role: "user", content: "fixture"}];
+  messages.length = 2;
+  assert.throws(() => prepareStagedRequest({...input(), messages}));
+});
