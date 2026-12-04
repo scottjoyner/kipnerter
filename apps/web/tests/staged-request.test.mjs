@@ -25,6 +25,8 @@ test("invalid handle, path, role, budget and oversized payload are rejected", ()
   }
   assert.equal(stagedStatusPath(requestId), "/api/v1/model/requests/" + requestId);
   assert.throws(() => stagedStatusPath(requestId + "?x=1"));
+  assert.throws(() => stagedStatusPath(requestId + "\n"));
+  assert.throws(() => prepareStagedRequest({...input(), modelHandle: modelHandle + "\n"}));
 });
 test("every known state is explicitly unverified and cannot become an answer", () => {
   for (const state of ["staged", "queued", "running", "completion_unverified", "failed", "cancelled", "hold"]) {
