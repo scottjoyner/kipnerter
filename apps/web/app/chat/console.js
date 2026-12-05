@@ -26,8 +26,8 @@ function Badge({ status }) {
 function Empty({ title, detail }) {
   return <div className="empty-state"><div className="empty-icon">⌁</div><h3>{title}</h3><p>{detail}</p></div>;
 }
-export default function FleetConsole({ email }) {
-  const [tab, setTab] = useState("chat");
+export default function FleetConsole({ email, initialTab = "chat" }) {
+  const [tab, setTab] = useState(initialTab === "traces" ? "traces" : "chat");
   const [chatDraft, setChatDraft] = useState("");
   const [chatHistory, setChatHistory] = useState([]);
   const [data, setData] = useState({});
