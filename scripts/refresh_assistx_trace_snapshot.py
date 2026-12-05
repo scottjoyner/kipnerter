@@ -12,13 +12,14 @@ import re
 from datetime import datetime, timezone, timedelta
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 MAX_BYTES = 65536
 CONTAINER = "assistx-api"
 SOURCE = r'''
-import base64, datetime, json, os, re, urllib.request
+import base64, datetime, json, os, re, sys, urllib.request
 u = os.environ.get("BASIC_AUTH_USER")
 p = os.environ.get("BASIC_AUTH_PASS")
 if not u or not p: raise SystemExit(3)
@@ -48,6 +49,34 @@ for t in obj["traces"][:25]:
     value = t.get(field)
     row[field] = value if type(value) is int and 0 <= value <= 10000000000000 else None
   rows.append(row)
+# Optional local publisher capability: only the already returned index IDs,
+# at most five agent-loop traces, with no raw payload or model handle export.
+# Requires both the publisher opt-in and the backend's qualified trace switch.
+if "--agent-rounds" in sys.argv and os.getenv("KIPNERTER_GATEWAY_TRACE_SURFACE") == "1":
+  try:
+    from assistx.mobile_trace_projection import read_timeline
+  except ImportError:
+    read_timeline = None
+  if read_timeline is not None:
+    for row in [x for x in rows if re.fullmatch(r"agentloop:[0-9a-f]{64}",x["correlation_id"])][:5]:
+      try:
+        cid = row["correlation_id"]
+        timeline = read_timeline(cid, "local_monitor")
+        if (not isinstance(timeline,dict) or timeline.get("correlation_id") != cid
+            or timeline.get("source") != "assistx_trace_index" or timeline.get("truncated") is not False):
+          continue
+        observed = []
+        for event in timeline.get("events",[]):
+          if event.get("event_type") != "agentloop.inference.received": continue
+          item = event.get("agent_loop")
+          if not isinstance(item,dict): continue
+          observed.append({"profile":item["profile"],"round":item["round"],
+            "usage":item.get("usage"),"usage_source":item.get("usage_source")})
+        if observed and len(observed) <= 6:
+          row["agent_rounds"] = observed
+      except Exception:
+        # Unavailable round evidence does not erase the existing index.
+        continue
 result = {"source":"assistx_trace_index",
  "observed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
  "traces": rows}
@@ -60,8 +89,12 @@ def snapshot_path():
 
 def refresh(run=None, destination=None):
     run = run or subprocess.run
+    include_rounds = os.getenv("KIPNERTER_WEB_AGENT_ROUNDS", "0") == "1"
+    argv = ["docker", "exec", "-i", CONTAINER, "python", "-c", SOURCE]
+    if include_rounds:
+        argv.append("--agent-rounds")
     result = run(
-        ["docker", "exec", "-i", CONTAINER, "python", "-c", SOURCE],
+        argv,
         input="", text=True, capture_output=True, timeout=20, check=False,
     )
     if result.returncode != 0 or len(result.stdout) > MAX_BYTES:
@@ -93,6 +126,17 @@ def refresh(run=None, destination=None):
             if value is not None and (type(value) is not int or not 0 <= value <= 10000000000000):
                 raise ValueError("invalid trace count")
             safe[key] = value
+        if include_rounds and "agent_rounds" in row and re.fullmatch(r"agentloop:[0-9a-f]{64}", row["correlation_id"]):
+            # In the installed publisher, app is next to this script. In a
+            # source checkout the reviewed validator is under apps/api.
+            repo_api = Path(__file__).resolve().parents[1] / "apps/api"
+            if repo_api.is_dir() and str(repo_api) not in sys.path:
+                sys.path.insert(0, str(repo_api))
+            from app.trace_snapshot_observer import project_agent_rounds
+            try:
+                safe["agent_rounds"] = project_agent_rounds(row["agent_rounds"])
+            except ValueError:
+                pass
         sanitized.append(safe)
     # Defense in depth: discard every other producer key before disk write.
     data = {"source":"assistx_trace_index", "observed_at":ts.isoformat(),
