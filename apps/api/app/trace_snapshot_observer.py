@@ -42,6 +42,43 @@ def project_agent_rounds(value):
     return sorted(rows, key=lambda row:row["round"])
 
 
+def project_agent_loop(value, rounds):
+    """Reconcile the bounded index summary with its exact same-snapshot rounds."""
+    fields = {"profile","rounds_started","rounds_received","rounds_with_usage",
+              "usage_coverage","usage","usage_source"}
+    if not isinstance(value, dict) or set(value) != fields:
+        raise ValueError("invalid agent loop summary")
+    profile = value["profile"]
+    limits = {"lfm3":2,"inkling":4,"qwen":6,"ornith":4,"omni":2}
+    if not isinstance(profile,str) or profile not in limits:
+        raise ValueError("invalid agent profile")
+    a,b,c = (value[k] for k in ("rounds_started","rounds_received","rounds_with_usage"))
+    if not all(type(n) is int for n in (a,b,c)) or not 0 <= c <= b <= a <= limits[profile]:
+        raise ValueError("invalid agent round counts")
+    checked = project_agent_rounds(rounds)
+    if len(checked) != b or any(r["profile"] != profile or r["round"] != i
+                                for i,r in enumerate(checked,1)):
+        raise ValueError("agent round coverage mismatch")
+    counted = [r["usage"] for r in checked if r["usage"] is not None]
+    if len(counted) != c:
+        raise ValueError("usage count mismatch")
+    expected = {k:sum(r[k] for r in counted) for k in
+                ("prompt_tokens","completion_tokens","total_tokens")} if counted else None
+    supplied = value["usage"]
+    if expected is not None and (not isinstance(supplied,dict) or
+         set(supplied) != set(expected) or any(type(supplied[k]) is not int for k in expected)):
+        raise ValueError("invalid summary counts")
+    if supplied != expected or value["usage_source"] != ("provider_reported" if counted else None):
+        raise ValueError("summary totals do not reconcile")
+    coverage = value["usage_coverage"]
+    if (coverage not in ("complete","partial","unavailable")
+            or (coverage == "complete" and not (a == b == c and c > 0))
+            or (coverage == "partial" and not counted)
+            or (coverage == "unavailable" and counted)):
+        raise ValueError("invalid usage coverage")
+    return {k:value[k] for k in fields}
+
+
 def recent_traces(path=None, now=None):
     target = path or trace_path()
     if target.parent.is_symlink():
@@ -82,7 +119,7 @@ def recent_traces(path=None, now=None):
     traces = []
     for row in raw:
         required = {"correlation_id", "outcome", "events", "last_ts_ms", "duration_ms"}
-        if not isinstance(row,dict) or set(row) not in (required, required | {"agent_rounds"}):
+        if not isinstance(row,dict) or set(row) not in (required, required | {"agent_rounds"}, required | {"agent_rounds","agent_loop"}):
             raise ValueError("unexpected trace snapshot schema")
         if not isinstance(row["correlation_id"],str) or not re.fullmatch(
                 r"[A-Za-z0-9_.:/-]{1,128}",row["correlation_id"]):
@@ -99,5 +136,7 @@ def recent_traces(path=None, now=None):
             if not re.fullmatch(r"agentloop:[0-9a-f]{64}", row["correlation_id"]):
                 raise ValueError("agent rounds not bound to agent-loop trace")
             safe["agent_rounds"] = project_agent_rounds(row["agent_rounds"])
+            if "agent_loop" in row:
+                safe["agent_loop"] = project_agent_loop(row["agent_loop"],safe["agent_rounds"])
         traces.append(safe)
     return {"source":"assistx_trace_index", "observed_at":stamp, "traces":traces}
