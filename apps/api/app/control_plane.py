@@ -8,6 +8,7 @@ import httpx
 from .gateway import require_gateway_token, service_health
 from .registry import services
 from .native_capacity_observer import EXPECTED
+from .trace_snapshot_observer import project_agent_rounds, project_agent_loop
 
 router = APIRouter(prefix="/api/v1/control-plane", tags=["control-plane"])
 AGENTS = ("assistx", "sophia", "hermes", "opencode", "fleet-monitor", "lmstudio")
@@ -125,13 +126,22 @@ async def traces(request: Request, response: Response):
         correlation = str(item.get("correlation_id") or "")[:128]
         if not correlation:
             continue
-        rows.append({
+        projected = {
             "correlation_id": correlation,
             "outcome": item.get("outcome") if item.get("outcome") in allowed_outcomes else "unknown",
             "events": item.get("events") if type(item.get("events")) is int else None,
             "last_ts_ms": item.get("last_ts_ms") if type(item.get("last_ts_ms")) is int else None,
             "duration_ms": item.get("duration_ms") if type(item.get("duration_ms")) is int else None,
-        })
+        }
+        if re.fullmatch(r"agentloop:[0-9a-f]{64}", correlation) and "agent_rounds" in item:
+            try:
+                projected["agent_rounds"] = project_agent_rounds(item["agent_rounds"])
+                if "agent_loop" in item:
+                    projected["agent_loop"] = project_agent_loop(item["agent_loop"],projected["agent_rounds"])
+            except ValueError:
+                projected.pop("agent_rounds",None)
+                projected.pop("agent_loop",None)
+        rows.append(projected)
     # Freshly read historical indexes are not proof of live execution.
     # Require at least one event <= 5 minutes old for "live" activity.
     newest = max((row["last_ts_ms"] for row in rows

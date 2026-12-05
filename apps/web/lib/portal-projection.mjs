@@ -77,6 +77,30 @@ function nativeCapacity(value) {
   });
   return {observed_at: value.observed_at, admission_applied: false, runtimes};
 }
+export function projectAgentRounds(value) {
+  if (!Array.isArray(value) || value.length > 6) throw new TypeError("invalid agent rounds");
+  const seen = new Set(), profiles = new Set();
+  const rows = value.map(row => {
+    if (!isRecord(row) || !["lfm3","inkling","qwen","ornith","omni"].includes(row.profile) ||
+        !Number.isInteger(row.round) || row.round < 1 || row.round > 6 || seen.has(row.round)) {
+      throw new TypeError("invalid agent round identity");
+    }
+    seen.add(row.round); profiles.add(row.profile);
+    const usage = row.usage;
+    if (usage === null && row.usage_source === null) {
+      return {profile:row.profile, round:row.round, usage:null, usage_source:null};
+    }
+    if (!isRecord(usage) || row.usage_source !== "provider_reported" ||
+        ![usage.prompt_tokens,usage.completion_tokens].every(n => Number.isInteger(n) && n >= 0 && n <= 1e9) ||
+        !Number.isInteger(usage.total_tokens) || usage.total_tokens !== usage.prompt_tokens + usage.completion_tokens) {
+      throw new TypeError("invalid reported usage");
+    }
+    return {profile:row.profile, round:row.round, usage_source:"provider_reported",
+            usage:{prompt_tokens:usage.prompt_tokens,completion_tokens:usage.completion_tokens,total_tokens:usage.total_tokens}};
+  });
+  if (profiles.size > 1) throw new TypeError("conflicting profiles");
+  return rows.sort((a,b)=>a.round-b.round);
+}
 export function projectControlPlaneSection(section, document) {
   const spec = Object.hasOwn(SECTION, section) ? SECTION[section] : null;
   if (!spec || !isRecord(document)) throw new TypeError("unsupported control-plane section");
@@ -111,7 +135,9 @@ export function projectControlPlaneSection(section, document) {
       projected[field] = section === "nodes" && field === "models"
         ? boundedNames(row[field], 12) : scalar(row[field]);
     }
-    if (!isRecord(row)) throw new TypeError("malformed telemetry row");
+    if (section === "traces" && /^agentloop:[0-9a-f]{64}$/.test(row.correlation_id) && Object.hasOwn(row, "agent_rounds")) {
+      try { projected.agent_rounds = projectAgentRounds(row.agent_rounds); } catch { /* optional evidence unavailable */ }
+    }
     return projected;
   });
   if (section === "overview" && out.readonly !== true) {
