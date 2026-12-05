@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import ChatComposer from "./ChatComposer";
+import ParallelResearchPanel from "./ParallelResearchPanel";
 import { answerFleetQuestion } from "../../lib/fleet-chat.mjs";
 import { snapshotExpired, canApplyPoll } from "../../lib/telemetry-freshness.mjs";
 
@@ -141,7 +142,7 @@ export default function FleetConsole({ email }) {
         <div className="sidebar-status"><span className="pulse" />Private fleet · authenticated</div>
         <div className="sidebar-identity"><span className="avatar">{email[0]?.toUpperCase()}</span>
           <span className="identity-name">{email}<small>Authorized operator</small></span></div>
-        <a className="signout-link" href="/api/auth/signout?callbackUrl=%2Fchat">Sign out ↗</a>
+        <a className="signout-link" href="/api/auth/signout?callbackUrl=%2Ffleet">Sign out ↗</a>
       </div>
     </aside>
     <main className="portal-main">
@@ -170,6 +171,7 @@ export default function FleetConsole({ email }) {
             </div>
             <ChatComposer draft={chatDraft} onDraftChange={setChatDraft} onSend={askFleet} />
           </section>
+          <ParallelResearchPanel />
         </>}
         {tab === "agents" && <>
           <div className="page-intro"><p className="section-kicker">AGENT ORCHESTRATION</p><h1>Agents<span className="accent">.</span></h1><p>Service health signals only. Execution requires a separately authorized workflow.</p></div>
@@ -198,6 +200,10 @@ export default function FleetConsole({ email }) {
                 detail={data.models?.status === "reported_empty" ?
                 "The private AssistX inventory endpoint returned an empty catalog. Tailscale presence does not prove model loading; provider discovery needs separate validation." :
                 "The fresh private AssistX inventory feed is unavailable. Credentials are never exposed to this portal."}/>}</section>
+          <section className="workspace-panel" style={{marginTop:20}}>
+            <div className="panel-heading"><div><h2>Native inference capacity</h2><p>Observed slots and context, not routing authorization or generation proof. {data.models?.native_capacity?.observed_at ? "Observed " + new Date(data.models.native_capacity.observed_at).toLocaleTimeString() : "No fresh receipt"}</p></div></div>
+            {data.models?.native_capacity?.runtimes?.length ? <div className="data-list">{data.models.native_capacity.runtimes.map(row => <div className="data-row" key={row.runtime_id}><div><span className="row-main">{row.model_id}</span><small>{row.runtime_id}</small></div><span>{row.capacity_verified ? `${row.idle_slots}/${row.parallel_slots} idle · ${row.context_per_slot.toLocaleString()} context/slot` : "Unavailable / unverified"}</span></div>)}</div> : <Empty title="Native capacity unavailable" detail="No current validated runtime receipt. No capacity inferred from admission records."/>}
+          </section>
           <section className="workspace-panel" style={{marginTop:20}}>
             <div className="panel-heading"><div><h2>Fleet runtime witnesses</h2><p>Six fixed, SSH-authenticated localhost probes · counts only · neither residency attestation nor model admission.
             {data.models?.fleet_runtime_observed_at ? " · Observed " + new Date(data.models.fleet_runtime_observed_at).toLocaleTimeString() : ""}</p></div><Badge status={data.models?.fleet_runtime_status || "unavailable"}/></div>
