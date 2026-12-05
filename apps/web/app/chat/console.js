@@ -127,6 +127,7 @@ export default function FleetConsole({ email, initialTab = "chat" }) {
       status: trace.outcome, count: trace.events, duration_ms: trace.duration_ms,
       time: Number(trace.last_ts_ms) || 0, verified: true,
       agentRounds: Array.isArray(trace.agent_rounds) ? trace.agent_rounds : [],
+      agentLoop: trace.agent_loop || null,
     })),
     ...sessions.map(job => ({
       key: "launcher:" + job.id, source: "launcher", kind: human(job.agent) + " job", id: job.id,
@@ -260,6 +261,12 @@ export default function FleetConsole({ email, initialTab = "chat" }) {
                 <dt>Duration</dt><dd>{traceDuration(selectedTrace.duration_ms)}</dd>
                 <dt>Requested model</dt><dd>{selectedTrace.model || "Unknown"}</dd>
               </dl>
+              {selectedTrace.agentLoop && <div aria-label="Agent loop token coverage">
+                <h4>Recorded inference usage</h4>
+                <p>{selectedTrace.agentLoop.rounds_with_usage} of {selectedTrace.agentLoop.rounds_started} started rounds have provider-reported usage.</p>
+                <p>{selectedTrace.agentLoop.usage ? selectedTrace.agentLoop.usage.total_tokens.toLocaleString() + " recorded tokens · " + selectedTrace.agentLoop.usage.prompt_tokens.toLocaleString() + " input · " + selectedTrace.agentLoop.usage.completion_tokens.toLocaleString() + " output" : "Total usage unavailable"}</p>
+                <p>{selectedTrace.agentLoop.usage_coverage === "complete" ? "All recorded started rounds accounted for." : "Coverage incomplete; recorded tokens are not the full execution cost."} Run outcome is not independent task-completion or hardware attestation.</p>
+              </div>}
               {selectedTrace.agentRounds?.length > 0 && <div aria-label="Reported agent rounds">
                 <h4>Reported inference rounds</h4>
                 <div className="data-list">{selectedTrace.agentRounds.map(round => <div className="data-row" key={round.round}>
