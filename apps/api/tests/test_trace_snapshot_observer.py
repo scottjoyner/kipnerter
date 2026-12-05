@@ -118,3 +118,50 @@ def test_trace_publisher_scrubs_unexpected_top_level_and_row_fields(tmp_path):
     assert "NEVER_WRITE_THIS" not in blob
     assert "PRIVATE_PAYLOAD" not in blob
     assert recent_traces(target)["traces"][0]["outcome"] == "failed"
+
+
+def _round():
+    return {"profile":"inkling","round":1,"usage":{"prompt_tokens":0,"completion_tokens":5,"total_tokens":5},"usage_source":"provider_reported"}
+
+
+def test_optional_round_projection_requires_exact_trace_and_valid_counts(tmp_path):
+    row={"correlation_id":"agentloop:"+"a"*64,"outcome":"completed","events":3,"last_ts_ms":100,"duration_ms":20,
+         "agent_rounds":[_round(),{"profile":"inkling","round":2,"usage":None,"usage_source":None}]}
+    path=_record(tmp_path,item=row)
+    rounds=recent_traces(path)["traces"][0]["agent_rounds"]
+    assert rounds[0]["usage"]["prompt_tokens"]==0
+    assert rounds[1]["usage"] is None
+    for bad in ([{**_round(),"usage":{"prompt_tokens":1,"completion_tokens":5,"total_tokens":5}}],
+                [_round(),_round()],[{**_round(),"raw_prompt":"PRIVATE"}]):
+        with pytest.raises(ValueError):
+            recent_traces(_record(tmp_path,item={**row,"agent_rounds":bad}))
+    with pytest.raises(ValueError):
+        recent_traces(_record(tmp_path,item={**row,"correlation_id":"unrelated"}))
+
+
+def test_round_publisher_opt_in_and_optional_malformed_evidence(tmp_path,monkeypatch):
+    from scripts.refresh_assistx_trace_snapshot import refresh
+    row={"correlation_id":"agentloop:"+"b"*64,"outcome":"completed","events":3,"last_ts_ms":100,"duration_ms":20,
+         "agent_rounds":[_round()]}
+    calls=[]
+    class Result:
+        returncode=0
+        stdout=""
+    def fake_run(argv,**kwargs):
+        calls.append(argv)
+        result=Result()
+        result.stdout=json.dumps({"source":"assistx_trace_index","observed_at":datetime.now(timezone.utc).isoformat(),"traces":[row]})
+        return result
+    target=tmp_path/"private"/"traces.json"
+    monkeypatch.delenv("KIPNERTER_WEB_AGENT_ROUNDS",raising=False)
+    refresh(run=fake_run,destination=target)
+    assert "agent_rounds" not in recent_traces(target)["traces"][0]
+    assert "--agent-rounds" not in calls[-1]
+    monkeypatch.setenv("KIPNERTER_WEB_AGENT_ROUNDS","1")
+    refresh(run=fake_run,destination=target)
+    assert calls[-1][-1]=="--agent-rounds"
+    assert recent_traces(target)["traces"][0]["agent_rounds"]==[_round()]
+    row["agent_rounds"]=[{**_round(),"private":"NEVER_EXPORT"}]
+    refresh(run=fake_run,destination=target)
+    assert "agent_rounds" not in recent_traces(target)["traces"][0]
+    assert "NEVER_EXPORT" not in target.read_text()
