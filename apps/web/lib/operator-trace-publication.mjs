@@ -5,6 +5,7 @@
 // AssistX's ingress. A shared monitor bearer is not an operator grant.
 // Neither callback can be provided by an HTTP client or browser.
 import { projectOperatorTimeline, specialistTraceAccounting } from "./operator-trace-timeline.mjs";
+import { captureExecutionSelection, projectExecutionAccounting } from "./operator-execution-accounting.mjs";
 
 const ACCOUNT = /^tailscale:[0-9a-f]{24}$(?![\s\S])/;
 const ID = /^[A-Za-z0-9_.:/-]{1,128}$(?![\s\S])/;
@@ -50,4 +51,34 @@ export async function readOperatorTraceForPublication({correlationID, authorize,
     // Do not expose raw upstream errors, grant IDs, account IDs or credentials.
     return unavailable();
   }
+}
+
+
+// Reader is an independently authorized, server-only ingress adapter.
+// It must bind the selected query, authenticated account and grant; a shared
+// monitor bearer cannot substitute for that operator identity.
+export async function readExecutionAccountingForPublication({mobileIDs=[],specialistIDs=[],authorize,readAccounting,now=Date.now}={}) {
+  try {
+    const selection=captureExecutionSelection(mobileIDs,specialistIDs);
+    if (!selection || typeof authorize!=="function" || typeof readAccounting!=="function") return unavailable();
+    const start=now();
+    if (!validTime(start)) return unavailable();
+    const first=await authorize();
+    const checked=now();
+    if (!validTime(checked) || checked<start || checked-start>=MAX_READ_MS) return unavailable();
+    const grant=captureGrant(first,checked);
+    if (!grant) return unavailable();
+    const raw=await readAccounting(Object.freeze({...selection,account_id:grant.account_id,grant_id:grant.grant_id}));
+    const readAt=now();
+    if (!validTime(readAt) || readAt<checked || readAt-start>=MAX_READ_MS || readAt>=grant.expires_at_ms) return unavailable();
+    const accounting=projectExecutionAccounting(raw,selection);
+    if (!accounting) return unavailable();
+    const next=await authorize();
+    const end=now();
+    if (!validTime(end) || end<readAt || end-start>=MAX_READ_MS || end>=grant.expires_at_ms) return unavailable();
+    const confirmed=captureGrant(next,end);
+    if (!confirmed || confirmed.account_id!==grant.account_id || confirmed.grant_id!==grant.grant_id ||
+        confirmed.expires_at_ms!==grant.expires_at_ms) return unavailable();
+    return {status:"reported",readonly:true,accounting};
+  } catch { return unavailable(); }
 }
