@@ -88,3 +88,27 @@ test("native capacity strips unapproved fields and does not imply routing", () =
   doc.native_capacity.admission_applied=true;
   assert.throws(()=>projectControlPlaneSection("models",doc),/invalid native capacity/);
 });
+
+
+test("agent round metadata preserves zero, unknown and source without leaking nested values", () => {
+  const doc = structuredClone(fixtures.traces);
+  const row = doc.traces[0];
+  row.correlation_id = "agentloop:" + "a".repeat(64);
+  row.agent_rounds = [
+    {profile:"inkling",round:2,usage:null,usage_source:null},
+    {profile:"inkling",round:1,usage:{prompt_tokens:0,completion_tokens:5,total_tokens:5,private:"never-export"},usage_source:"provider_reported",raw_prompt:"never-export"}
+  ];
+  const result=projectControlPlaneSection("traces",doc).traces[0].agent_rounds;
+  assert.deepEqual(result.map(x=>x.round),[1,2]);
+  assert.equal(result[0].usage.prompt_tokens,0);
+  assert.equal(result[1].usage,null);
+  assert.doesNotMatch(JSON.stringify(result),/never-export/);
+  row.agent_rounds[1].usage.total_tokens=8;
+  assert.equal(projectControlPlaneSection("traces",doc).traces[0].agent_rounds,undefined);
+  row.agent_rounds[1].usage.total_tokens=5;
+  row.agent_rounds.push(row.agent_rounds[0]);
+  assert.equal(projectControlPlaneSection("traces",doc).traces[0].agent_rounds,undefined);
+  row.agent_rounds.pop();
+  row.correlation_id="unrelated";
+  assert.equal(projectControlPlaneSection("traces",doc).traces[0].agent_rounds,undefined);
+});
