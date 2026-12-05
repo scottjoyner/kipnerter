@@ -32,3 +32,21 @@ def test_gateway_capacity_projection(tmp_path):
     v['runtimes'][0]['private_url']='never-export'
     assert 'never-export' not in str(_capacity_projection(v))
     v['admission_applied']=True;assert _capacity_projection(v) is None
+
+
+def test_deathstar_q8_replaces_old_loadout(tmp_path):
+    from app.control_plane import _capacity_projection
+    now=datetime.now(timezone.utc);p=tmp_path/'receipt';r=fixture(now)
+    row=next(x for x in r['observations'] if x['runtime_id']=='deathstar-rx480')
+    assert row['model_id']=='deathstar-lfm3-omni-2b-q8-rx480'
+    row.update(parallel_slots=1,context_per_slot=8192,idle_slots=1,total_context_tokens=8192)
+    write(p,r)
+    projected=_capacity_projection(native_capacity(p,now))
+    assert projected is not None
+    actual=next(x for x in projected['runtimes'] if x['runtime_id']=='deathstar-rx480')
+    assert actual['model_id']=='deathstar-lfm3-omni-2b-q8-rx480'
+    assert actual['context_per_slot']==8192
+    row['model_id']='deathstar-lfm3-1.7b-rx480'
+    write(p,r)
+    with pytest.raises(ValueError,match='unexpected runtime identity'):
+        native_capacity(p,now)

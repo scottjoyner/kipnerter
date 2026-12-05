@@ -8,7 +8,7 @@ import stat
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-EXPECTED = {'x1-lfm3': 'lfm3-1.7b-x1-fast', 'x1-r9700-bonsai': 'bonsai2-27b-r9700', 'xwing-ornith': 'ornith-1.5-35b-rocm-128k-x2', 'deathstar-rx480': 'deathstar-lfm3-1.7b-rx480'}
+EXPECTED = {'x1-lfm3': 'lfm3-1.7b-x1-fast', 'x1-r9700-bonsai': 'bonsai2-27b-r9700', 'xwing-ornith': 'ornith-1.5-35b-rocm-128k-x2', 'deathstar-rx480': 'deathstar-lfm3-omni-2b-q8-rx480'}
 
 
 def native_capacity(path=None, now=None):
