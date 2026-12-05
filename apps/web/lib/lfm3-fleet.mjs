@@ -11,6 +11,10 @@ const failureCounts = new Map();
 let roundRobinCursor = 0;
 const SYSTEM_PROMPT = "You are Kipnerter, a helpful conversational assistant. Answer clearly and accurately. You cannot execute tools, browse private data, or act on the user's fleet through this public chat. Do not claim tool access.";
 export const DISPLAY_MODEL = "LFM3-1.7B";
+const OMNI_Q8_ID = "deathstar-lfm3-omni-2b-q8-rx480";
+export function fleetDisplayModel(nodes = []) {
+  return nodes.length && nodes.every(node => node.model === OMNI_Q8_ID) ? "LFM3 Omni 2B Q8" : DISPLAY_MODEL;
+}
 
 function privateHost(host) {
   const name = host.toLowerCase();
@@ -27,7 +31,7 @@ export function endpointConfig(raw) {
   if (!Array.isArray(parsed) || parsed.length > 16) throw new Error("invalid endpoint configuration");
   const names = new Set();
   const origins = new Set();
-  return parsed.map(row => {
+  const nodes = parsed.map(row => {
     if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error("invalid endpoint");
     const { name, baseUrl, model, adapter = "lmstudio", maxInflight = 1, credentialEnv = null, role = "interactive", disableThinking = false, maxOutputTokens = null } = row;
     if (typeof name !== "string" || !/^[a-zA-Z0-9_-]{1,48}$/.test(name) || names.has(name)) throw new Error("invalid node name");
@@ -40,14 +44,17 @@ export function endpointConfig(raw) {
     }
     if (origins.has(url.origin)) throw new Error("duplicate endpoint origin");
     origins.add(url.origin);
-    if (typeof model !== "string" || model.length > 128 || !MODEL_ID.test(model)) throw new Error("endpoint must serve LFM3-1.7B");
+    if (typeof model !== "string" || model.length > 128 || (!MODEL_ID.test(model) && model !== OMNI_Q8_ID)) throw new Error("endpoint must serve a reviewed LFM3 model");
     if (!["lmstudio", "openai"].includes(adapter) || !Number.isInteger(maxInflight) || maxInflight < 1 || maxInflight > 8) throw new Error("invalid endpoint adapter or limit");
     if (credentialEnv !== null && (typeof credentialEnv !== "string" || !/^KIPNERTER_LFM3_TOKEN_[A-Z0-9_]{1,48}$/.test(credentialEnv))) throw new Error("invalid per-node credential reference");
     if (!["interactive", "overflow"].includes(role)) throw new Error("invalid endpoint role");
     if (typeof disableThinking !== "boolean" || (maxOutputTokens !== null &&
         (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 32 || maxOutputTokens > 512))) throw new Error("invalid generation policy");
+    if (model === OMNI_Q8_ID && (adapter !== "openai" || maxInflight !== 1 || !disableThinking || maxOutputTokens === null || maxOutputTokens > 128)) throw new Error("Omni Q8 requires reviewed generation policy");
     return { name, baseUrl: url.origin, model, adapter, maxInflight, credentialEnv, role, disableThinking, maxOutputTokens };
   });
+  if (nodes.some(n => n.model === OMNI_Q8_ID) && nodes.some(n => n.model !== OMNI_Q8_ID)) throw new Error("mixed LFM3 model versions require separate rosters");
+  return nodes;
 }
 
 function headers(token) {
@@ -271,7 +278,7 @@ export async function completeFleetChat(messages, {
         continue;
       }
       registerSuccess(node, startedAt);
-      return { status: 200, reply: content, model: DISPLAY_MODEL, runtime: node.name };
+      return { status: 200, reply: content, model: fleetDisplayModel([node]), runtime: node.name };
     } catch (error) {
       if (signal?.aborted) return { status: 499, error: "Request cancelled." };
       registerFailure(node);
@@ -280,5 +287,5 @@ export async function completeFleetChat(messages, {
       release(node);
     }
   }
-  return { status: 503, error: hadFree ? "No verified LFM3-1.7B fleet runtime responded." : "All configured LFM3 runtimes are busy or unavailable." };
+  return { status: 503, error: hadFree ? "No verified LFM3 fleet runtime responded." : "All configured LFM3 runtimes are busy or unavailable." };
 }

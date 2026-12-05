@@ -1,6 +1,6 @@
 // Model-only bounded fan-out for a *trusted*, authenticated orchestrator.
 // Not imported by anonymous home chat and never performs tool execution.
-import { completeFleetChat, DISPLAY_MODEL, fleetRuntimeSnapshot, fitNodeContext, validateMessages } from "./lfm3-fleet.mjs";
+import { completeFleetChat, fleetRuntimeSnapshot, fitNodeContext, validateMessages } from "./lfm3-fleet.mjs";
 
 const limit = (value, maximum) => typeof value === "string" &&
   value.trim().length > 0 && value.length <= maximum;
@@ -191,7 +191,7 @@ export async function runParallelLFM3Research({
     return { status: 503, error: "LFM3 synthesis unavailable." };
   }
   return {
-    status: 200, model: DISPLAY_MODEL,
+    status: 200, model: composed.model,
     reply: composed.reply,
     workerRuntimes: workers.map(result => result.runtime),
     synthesisRuntime: composed.runtime,

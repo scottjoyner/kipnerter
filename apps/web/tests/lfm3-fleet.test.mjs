@@ -385,3 +385,29 @@ test("an otherwise too-long CPU request remains eligible for fitting GPU context
   assert.equal(result.runtime,gpu.name);
   assert.equal(calls.filter(x=>x.includes("/chat/completions")).length,1);
 });
+
+
+test("explicit Omni Q8 roster preserves strict generation and model identity", async () => {
+  const q8 = { name: "deathstar-omni-q8", baseUrl: "http://100.64.0.10:1236",
+    model: "deathstar-lfm3-omni-2b-q8-rx480", adapter: "openai",
+    maxInflight: 1, disableThinking: true, maxOutputTokens: 128 };
+  const configured = endpointConfig(JSON.stringify([q8]));
+  for (const invalid of [{...q8, maxInflight: 2}, {...q8, disableThinking: false},
+    {...q8, maxOutputTokens: 256}, {...q8, adapter: "lmstudio"},
+    {...q8, model: "unreviewed-lfm3-omni-2b-q8"}]) {
+    assert.throws(() => endpointConfig(JSON.stringify([invalid])));
+  }
+  assert.throws(() => endpointConfig(JSON.stringify([q8, node])), /mixed/);
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith("/v1/models")) return Response.json({data: [{id: q8.model}]});
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.model, q8.model);
+    assert.equal(payload.max_tokens, 128);
+    assert.equal(payload.chat_template_kwargs.enable_thinking, false);
+    return Response.json({model: q8.model, choices: [{finish_reason: "stop", message: {content: "96"}}]});
+  };
+  const result = await completeFleetChat([{role: "user", content: "Return 96"}], {nodes: configured, fetchImpl});
+  assert.equal(result.status, 200);
+  assert.equal(result.model, "LFM3 Omni 2B Q8");
+  assert.equal(result.reply, "96");
+});
