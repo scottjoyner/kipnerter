@@ -16,3 +16,15 @@ test("no invented model attribution",()=>{const d=structuredClone(payload);d.run
 test("negative usage rejected",()=>{const d=structuredClone(payload);d.agent_usage[0].output_tokens=-1;assert.equal(check(d).status,"unavailable");});
 test("no gateway credential exposure",()=>{const d={...payload,token:"secret-canary"};assert.ok(!JSON.stringify(check(d)).includes("secret-canary"));});
 test("SSE reads same bounded contract and isolates other failures",async()=>{const calls=[];const out=await readSanitizedControlPlaneSnapshot("test-only","http://localhost",undefined,async(url,opts)=>{calls.push(url.pathname);assert.equal(opts.headers.Authorization,"Bearer test-only");if(url.pathname.endsWith("/fleet-observations"))return new Response(JSON.stringify(payload));throw Error("unavailable");});assert.equal(calls.length,6);assert.equal(out["fleet-observations"].status,"reported");assert.equal(out.traces.status,"unavailable");});
+
+test("source age must reconcile to generation time, not request time",()=>{
+  const d=structuredClone(payload);const generated=Math.floor(Date.parse(d.observed_at)/1000);
+  d.streams[0].observed_through_s=generated-20;d.streams[0].age_s=20;
+  assert.equal(check(d).status,"reported");
+  for(const age of [0,19,21,-1]) { d.streams[0].age_s=age; assert.equal(check(d).status,"unavailable"); }
+});
+test("coverage counts preserve missing input and output independently",()=>{
+  const d=structuredClone(payload);d.agent_usage[0].unknown_input=1;
+  const row=check(d).agent_usage[0];assert.equal(row.unknown_input,1);assert.equal(row.unknown_output,0);
+  d.agent_usage[0].unknown_output=2;assert.equal(check(d).status,"unavailable");
+});
