@@ -14,12 +14,12 @@ export default function HomeChat() {
     try {
       const response = await fetch("/api/chat/completions", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next }), signal: controller.current.signal,
+        body: JSON.stringify({ messages: next.map(({role, content}) => ({role, content})) }), signal: controller.current.signal,
         cache: "no-store",
       });
       const result = await response.json();
       if (!response.ok || typeof result.reply !== "string") throw new Error(result.error || "Chat is unavailable.");
-      setHistory(previous => [...previous, { role: "assistant", content: result.reply }].slice(-12));
+      setHistory(previous => [...previous, { role: "assistant", content: result.reply, model: result.model }].slice(-12));
     } catch (reason) {
       if (reason.name !== "AbortError") setError(reason.message || "Chat is unavailable.");
     } finally {
@@ -58,10 +58,10 @@ export default function HomeChat() {
         <div className="public-chat-symbol">K</div>
         <p className="eyebrow">FLEET-POWERED CONVERSATION</p>
         <h1>What can I help with?</h1>
-        <p>Chat with LFM3 on the Kipnerter fleet. Requests stay on the configured model version even when another node responds.</p>
+        <p>Chat with LFM3 on the Kipnerter fleet. Supported versions: LFM3-1.7B and LFM3 Omni 2B Q8. Requests stay on the configured model version even when another node responds.</p>
       </div> : <div className="public-chat-history" aria-live="polite">
         {history.map((message, index) => <div className={`public-chat-bubble ${message.role}`} key={index}>
-          <strong>{message.role === "user" ? "You" : "Kipnerter · LFM3"}</strong>
+          <strong>{message.role === "user" ? "You" : `Kipnerter · ${message.model === "LFM3 Omni 2B Q8" ? "LFM3 Omni 2B Q8" : message.model === "LFM3-1.7B" ? "LFM3-1.7B" : "LFM3"}`}</strong>
           <p>{message.content}</p>
         </div>)}
       </div>}
