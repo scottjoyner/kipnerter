@@ -8,7 +8,7 @@ import httpx
 from .gateway import require_gateway_token, service_health
 from .registry import services
 from .native_capacity_observer import EXPECTED
-from .trace_snapshot_observer import project_agent_rounds
+from .trace_snapshot_observer import project_agent_rounds, project_agent_loop
 
 router = APIRouter(prefix="/api/v1/control-plane", tags=["control-plane"])
 AGENTS = ("assistx", "sophia", "hermes", "opencode", "fleet-monitor", "lmstudio")
@@ -136,8 +136,11 @@ async def traces(request: Request, response: Response):
         if re.fullmatch(r"agentloop:[0-9a-f]{64}", correlation) and "agent_rounds" in item:
             try:
                 projected["agent_rounds"] = project_agent_rounds(item["agent_rounds"])
+                if "agent_loop" in item:
+                    projected["agent_loop"] = project_agent_loop(item["agent_loop"],projected["agent_rounds"])
             except ValueError:
-                pass
+                projected.pop("agent_rounds",None)
+                projected.pop("agent_loop",None)
         rows.append(projected)
     # Freshly read historical indexes are not proof of live execution.
     # Require at least one event <= 5 minutes old for "live" activity.
