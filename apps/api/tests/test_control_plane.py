@@ -201,3 +201,24 @@ def test_observer_trace_source_requires_fresh_signed_transport_metadata():
                                                  "/v1/traces", now)
     assert control_plane._observer_is_fresh(
         payload | {"source":"assistx_local_inventory"}, "/v1/assistx-fleet", now)
+
+
+def test_control_plane_round_evidence_is_optional_and_strictly_projected(monkeypatch):
+    from datetime import datetime,timezone
+    monkeypatch.setenv("KIPNERTER_GATEWAY_TOKEN","valid-only")
+    rid="agentloop:"+"a"*64
+    rounds=[{"profile":"qwen","round":1,"usage":{"prompt_tokens":0,"completion_tokens":9,"total_tokens":9},"usage_source":"provider_reported"}]
+    async def observe(path="/v1/traces"):
+        return {"source":"assistx_trace_index","observed_at":datetime.now(timezone.utc).isoformat(),"traces":[
+            {"correlation_id":rid,"outcome":"completed","events":4,"last_ts_ms":1,"duration_ms":3,"agent_rounds":rounds},
+            {"correlation_id":"unrelated","outcome":"open","agent_rounds":rounds}]}
+    monkeypatch.setattr(control_plane,"_tailscale_read",observe)
+    headers={"Authorization":"Bearer valid-only"}
+    response=client.get("/api/v1/control-plane/traces",headers=headers)
+    assert response.status_code==200
+    rows=response.json()["traces"]
+    assert rows[0]["agent_rounds"]==rounds
+    assert "agent_rounds" not in rows[1]
+    rounds[0]["usage"]["total_tokens"]=99
+    response=client.get("/api/v1/control-plane/traces",headers=headers)
+    assert "agent_rounds" not in response.json()["traces"][0]
