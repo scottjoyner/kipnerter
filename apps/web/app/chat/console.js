@@ -126,6 +126,7 @@ export default function FleetConsole({ email, initialTab = "chat" }) {
       key: "assistx:" + trace.correlation_id, source: "assistx", kind: "AssistX trace", id: trace.correlation_id,
       status: trace.outcome, count: trace.events, duration_ms: trace.duration_ms,
       time: Number(trace.last_ts_ms) || 0, verified: true,
+      agentRounds: Array.isArray(trace.agent_rounds) ? trace.agent_rounds : [],
     })),
     ...sessions.map(job => ({
       key: "launcher:" + job.id, source: "launcher", kind: human(job.agent) + " job", id: job.id,
@@ -259,7 +260,17 @@ export default function FleetConsole({ email, initialTab = "chat" }) {
                 <dt>Duration</dt><dd>{traceDuration(selectedTrace.duration_ms)}</dd>
                 <dt>Requested model</dt><dd>{selectedTrace.model || "Unknown"}</dd>
               </dl>
-              <p>Metadata only. No verified cross-source join, per-event payload or token accounting is available from this feed.</p>
+              {selectedTrace.agentRounds?.length > 0 && <div aria-label="Reported agent rounds">
+                <h4>Reported inference rounds</h4>
+                <div className="data-list">{selectedTrace.agentRounds.map(round => <div className="data-row" key={round.round}>
+                  <div><span className="row-main">{round.profile.toUpperCase()} · Round {round.round}</span>
+                    <small>{round.usage ? round.usage.prompt_tokens.toLocaleString() + " input · " + round.usage.completion_tokens.toLocaleString() + " output · " + round.usage.total_tokens.toLocaleString() + " provider-reported tokens" : "Token usage unavailable"}</small>
+                  </div>
+                </div>)}</div>
+                <p>Observed completed inference rounds only. These are not a verified run total or proof of physical model residency.</p>
+              </div>}
+              {!selectedTrace.agentRounds?.length && <p>Per-round token evidence is unavailable for this trace.</p>}
+              <p>Metadata only. No verified cross-source join or raw event payloads.</p>
             </section>}
             {visibleTraces.length ? <div className="data-list">{visibleTraces.map(item => <div className="data-row" key={item.key}>
               <div><span className="row-main trace-id">{item.kind} · {item.id}</span>
