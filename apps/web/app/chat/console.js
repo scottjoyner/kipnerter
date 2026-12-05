@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import ChatComposer from "./ChatComposer";
 import { answerFleetQuestion } from "../../lib/fleet-chat.mjs";
 import { snapshotExpired, canApplyPoll } from "../../lib/telemetry-freshness.mjs";
+import { observationFreshness } from "../../lib/fleet-observations.mjs";
 
 const SECTIONS = [
   { id: "chat", icon: "◈", label: "Chat" },
@@ -10,6 +11,7 @@ const SECTIONS = [
   { id: "models", icon: "⬡", label: "Models" },
   { id: "nodes", icon: "▦", label: "Fleet nodes" },
   { id: "traces", icon: "≋", label: "Live traces" },
+  { id: "observations", icon: "▥", label: "Token telemetry" },
 ];
 const LABELS = {
   assistx: "Auto-AssistX", sophia: "Sophia", hermes: "Hermes",
@@ -39,7 +41,7 @@ export default function FleetConsole({ email }) {
     let generation = 0;
     async function refresh() {
       const ticket = ++generation;
-      const results = await Promise.all(["overview", "models", "nodes", "traces", "sessions"].map(async key => {
+      const results = await Promise.all(["overview", "models", "nodes", "traces", "sessions", "fleet-observations"].map(async key => {
         try {
           const response = await fetch(`/api/portal/${key}`, { cache: "no-store" });
           if (!response.ok) throw Error(`HTTP ${response.status}`);
@@ -99,6 +101,13 @@ export default function FleetConsole({ email }) {
       clearInterval(expiry);
     };
   }, []);
+  const [clock, setClock] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  const observation = data["fleet-observations"];
+  const freshObservation = observationFreshness(observation, clock) && ["reported", "partial"].includes(observation?.status);
   const integrations = data.overview?.integrations || [];
   const models = data.models?.models || [];
   const nodes = data.nodes?.nodes || [];
@@ -214,6 +223,35 @@ export default function FleetConsole({ email }) {
               "No fresh observer reading"}</p></div><Badge status={data.nodes?.status || "unavailable"}/></div>
             {nodes.length ? <div className="data-list">{nodes.map((node,i) => <div className="data-row" key={node.name+i}><div><span className="row-main">{node.name}</span><small>{node.models.length ? node.models.join(", ") : "No reported loaded models"}</small></div><span>{node.tailscale_online === true ? "● Online" : node.tailscale_online === false ? "○ Offline" : "Presence unverified"} · {node.inflight ?? "—"} tasks</span></div>)}</div> :
               <Empty title="No node reports yet" detail="Connect the authorized inventory endpoint; no devices are assumed online."/>}</section>
+        </>}
+        {tab === "observations" && <>
+          <div className="page-intro"><p className="section-kicker">FLEET TELEMETRY</p><h1>Token observations<span className="accent">.</span></h1><p>Agent-reported counters and host-level runtime timings. Read-only evidence, not dispatch authority.</p></div>
+          <section className="workspace-panel">
+            <div className="panel-heading"><h2>Collection coverage</h2><Badge status={freshObservation ? observation.status : "unavailable"}/></div>
+            {freshObservation ? <>
+              <p>Observed {new Date(observation.observed_at).toLocaleString()}</p>
+              {observation.missing_streams.length > 0 && <p role="status" className="portal-warning">Unavailable agent sources: {observation.missing_streams.join(", ")}</p>}
+              {observation.missing_runtime_phases.length > 0 && <p role="status" className="portal-warning">Unavailable runtime phases: {observation.missing_runtime_phases.join(", ")}</p>}
+              <p>Missing measurements are unknown, not zero.</p>
+              <div className="data-list">{observation.streams.map(row=><div className="data-row" key={row.stream}><span>{row.stream}</span><span>{row.records_retained.toLocaleString()} retained · {row.age_s}s lag at collection</span></div>)}</div>
+            </> : <Empty title="No fresh token telemetry" detail="The observation feed is unavailable or stale. No counters are inferred."/>}
+          </section>
+          {freshObservation && <>
+            <section className="workspace-panel" style={{marginTop:20}}>
+              <div className="panel-heading"><div><h2>Reported model usage</h2><p>{observation.agent_scope}</p></div></div>
+              <div className="data-list">{observation.agent_usage.map(row=><div className="data-row" key={JSON.stringify([row.stream,row.kind,row.provider,row.model])}>
+                <div><span className="row-main">{row.model}</span><small>{row.stream} · {row.provider} · {row.kind}</small></div>
+                <div><span>{row.input_tokens.toLocaleString()} input · {row.output_tokens.toLocaleString()} output</span><small>{row.unknown_input} / {row.unknown_output} records with unknown input/output</small></div>
+              </div>)}</div>
+            </section>
+            <section className="workspace-panel" style={{marginTop:20}}>
+              <div className="panel-heading"><div><h2>Runtime throughput</h2><p>{observation.timing_scope}</p></div></div>
+              <div className="data-list">{observation.runtime_timing.map(row=><div className="data-row" key={row.host+":"+row.phase}>
+                <div><span className="row-main">{row.host} · {row.phase}</span><small>{row.samples} samples · observed {new Date(row.observed_s*1000).toLocaleTimeString()}</small></div>
+                <span>{row.median_tokens_per_second.toFixed(2)} tokens/s</span>
+              </div>)}</div>
+            </section>
+          </>}
         </>}
         {tab === "traces" && <>
           <div className="page-intro"><p className="section-kicker">OBSERVABILITY</p><h1>Live activity<span className="accent">.</span></h1><p>Automatically refreshed about every 15 seconds. AssistX trace IDs and launcher job IDs are different types of evidence, not a proven shared lineage.</p></div>
