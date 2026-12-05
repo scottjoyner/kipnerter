@@ -48,6 +48,12 @@ for t in obj["traces"][:25]:
   for field in ("events","last_ts_ms","duration_ms"):
     value = t.get(field)
     row[field] = value if type(value) is int and 0 <= value <= 10000000000000 else None
+  # Prefer the single index observation, avoiding independent graph reads for
+  # every trace. Older producers may still use the bounded timeline fallback.
+  if ("--agent-rounds" in sys.argv and os.getenv("KIPNERTER_GATEWAY_TRACE_SURFACE") == "1"
+      and re.fullmatch(r"agentloop:[0-9a-f]{64}",cid) and "agent_rounds" in t and "agent_loop" in t):
+    row["agent_rounds"]=t["agent_rounds"]
+    row["agent_loop"]=t["agent_loop"]
   rows.append(row)
 # Optional local publisher capability: only the already returned index IDs,
 # at most five agent-loop traces, with no raw payload or model handle export.
@@ -58,7 +64,7 @@ if "--agent-rounds" in sys.argv and os.getenv("KIPNERTER_GATEWAY_TRACE_SURFACE")
   except ImportError:
     read_timeline = None
   if read_timeline is not None:
-    for row in [x for x in rows if re.fullmatch(r"agentloop:[0-9a-f]{64}",x["correlation_id"])][:5]:
+    for row in [x for x in rows if re.fullmatch(r"agentloop:[0-9a-f]{64}",x["correlation_id"]) and "agent_rounds" not in x][:5]:
       try:
         cid = row["correlation_id"]
         timeline = read_timeline(cid, "local_monitor")
@@ -132,11 +138,14 @@ def refresh(run=None, destination=None):
             repo_api = Path(__file__).resolve().parents[1] / "apps/api"
             if repo_api.is_dir() and str(repo_api) not in sys.path:
                 sys.path.insert(0, str(repo_api))
-            from app.trace_snapshot_observer import project_agent_rounds
+            from app.trace_snapshot_observer import project_agent_rounds, project_agent_loop
             try:
                 safe["agent_rounds"] = project_agent_rounds(row["agent_rounds"])
+                if "agent_loop" in row:
+                    safe["agent_loop"] = project_agent_loop(row["agent_loop"],safe["agent_rounds"])
             except ValueError:
-                pass
+                safe.pop("agent_rounds",None)
+                safe.pop("agent_loop",None)
         sanitized.append(safe)
     # Defense in depth: discard every other producer key before disk write.
     data = {"source":"assistx_trace_index", "observed_at":ts.isoformat(),
