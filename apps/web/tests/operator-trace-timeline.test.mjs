@@ -53,3 +53,46 @@ test("unknown event metadata and invalid usage rejected; private payload strippe
   const tool={ts_ms:1,event_type:"agentloop.tool.started",agent_loop:{profile:"qwen",round:1,model_handle:"fixture",tool:"shell.exec"}};
   assert.equal(project(timeline([tool]),owner,id),null);
 });
+
+
+function receiptEvent(usage=[8,2]) {
+  const e=event("received",1,2,usage);
+  e.agent_loop.completion_evidence={
+    schema_version:1,source:"trusted_broker_reported_completion",hardware_attested:false,
+    correlation_id:id,round:1,router_request_id:"12345678-1234-4234-8234-123456789abc",
+    response_sha256:"c".repeat(64),node_id:"node",runtime_instance_id:"runtime",
+    model_instance_id:"fixture",provider_model:"model",artifact_fingerprint:"artifact",
+    usage:usage?{...e.agent_loop.usage}:null,usage_source:usage?"provider_reported":null};
+  return e;
+}
+test("broker metadata is preserved only with matching trace and round usage",()=>{
+  const e=receiptEvent();
+  e.agent_loop.profile="omni_text";
+  const t=project(timeline([e]),owner,id);
+  assert.deepEqual(t.events[0].agent_loop.completion_evidence,e.agent_loop.completion_evidence);
+  assert.equal(t.events[0].agent_loop.profile,"omni_text");
+  assert.equal(Object.hasOwn(t,"account_id"),false);
+  assert.equal(summarize([event("started",1,1),receiptEvent()]).total_tokens,10);
+});
+test("broker projection rejects false attestation, malformed or contradictory identities and counts",()=>{
+  for (const change of [
+    {hardware_attested:true},{round:2},{correlation_id:"agentloop:"+"d".repeat(64)},
+    {model_instance_id:"wrong"},{router_request_id:"bad"},{response_sha256:"bad"},
+    {source:"untrusted"},{usage_source:null},{usage:{prompt_tokens:7,completion_tokens:3,total_tokens:10}},
+    {raw_payload:"PRIVATE"}
+  ]) {
+    const e=receiptEvent();Object.assign(e.agent_loop.completion_evidence,change);
+    assert.equal(project(timeline([e]),owner,id),null);
+  }
+  const start=receiptEvent();start.event_type="agentloop.inference.started";delete start.agent_loop.usage;delete start.agent_loop.usage_source;
+  assert.equal(project(timeline([start]),owner,id),null);
+});
+test("duplicate router identities are rejected, unknown usage and legacy traces remain distinct",()=>{
+  const a=receiptEvent(),b=receiptEvent();b.ts_ms=3;
+  assert.equal(project(timeline([a,b]),owner,id),null);
+  const unknown=receiptEvent(null);
+  assert.equal(project(timeline([unknown]),owner,id).events[0].agent_loop.completion_evidence.usage,null);
+  assert.equal(summarize([event("started",1,1),unknown]).total_tokens,null);
+  assert.equal(summarize([event("started",1,1),event("received",1,2,[0,0])]).total_tokens,0);
+  assert.equal(Object.hasOwn(project(timeline([a],{truncated:true}),owner,id).events[0].agent_loop,"completion_evidence"),false);
+});
