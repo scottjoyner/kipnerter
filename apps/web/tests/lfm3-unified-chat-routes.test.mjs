@@ -23,8 +23,9 @@ test("operator console is still session-gated and never exposed through public /
   const consoleComponent = source("../app/chat/console.js");
   assert.match(protectedPage, /getServerSession\(authOptions\)/);
   assert.match(protectedPage, /isAllowed\(session\?\.user\?\.email, session\?\.user\?\.id\)/);
-  assert.match(protectedPage, /return <FleetConsole email=\{session\.user\.email\} \/>/);
-  assert.match(protectedPage, /callbackUrl=%2Ffleet/);
+  assert.match(protectedPage, /if \(isAllowed\(session\?\.user\?\.email, session\?\.user\?\.id\)\) \{\s*return <FleetConsole email=\{session\.user\.email\} initialTab=\{traceView \? "traces" : "chat"\} \/>/);
+  assert.match(protectedPage, /const callback = traceView \? "\/fleet\?view=traces" : "\/fleet";/);
+  assert.match(protectedPage, /callbackUrl=\$\{encodeURIComponent\(callback\)\}/);
   assert.match(consoleComponent, /\/api\/portal\//);
   assert.match(consoleComponent, /callbackUrl=%2Ffleet/);
   assert.doesNotMatch(protectedPage, /KIPNERTER_LFM3_ENDPOINTS|Bearer |api\/chat\/completions/);
