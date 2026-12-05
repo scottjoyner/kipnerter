@@ -17,7 +17,7 @@ as `KIPNERTER_LFM3_ENDPOINTS`. Do not reuse or print browser credentials.
 
 Install the separate reviewed service under the user systemd directory, retain
 the previous unit/config untouched, and verify port 3357 has no competing owner.
-Run dependency installation and production build on the root filesystem under bounded memory and no-swap limits only when the web-only admission check passes. Start only the web-only unit after the same guard and exact-release preflight pass. Do not enable the old model
+The web app pins Next.js build workers to two. Run dependency installation and production build on root under a 6 GiB memory cap, zero swap, low CPU/I/O weights, and a 256-task limit, only when the web-only admission check passes. Start only the web-only unit after the same guard and exact-release preflight pass. Do not enable the old model
 or old web service. Check exact /api/release revision, /chat HTTP 200, real
 /api/chat/completions response with model LFM3 Omni 2B Q8 and a known synthetic
 answer, and the private Tailnet HTTPS path. Verify the old model stays stopped.

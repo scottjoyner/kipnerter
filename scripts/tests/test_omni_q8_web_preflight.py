@@ -84,3 +84,7 @@ class WebAdmissionTests(unittest.TestCase):
         mem, _, memory, uptime = self.fixtures()
         with self.assertRaises(ValueError):
             self.mod.evaluate(100 * 1024**3, mem, "some avg10=0 avg60=0", memory, uptime)
+
+    def test_next_build_worker_count_is_bounded(self):
+        config = (ROOT / "apps/web/next.config.mjs").read_text()
+        self.assertIn("cpus: 2", config)
