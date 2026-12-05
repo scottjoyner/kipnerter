@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth";
 import { authOptions, authReady, isAllowed } from "../../../../lib/auth.js";
-import { DISPLAY_MODEL, discoverFleetNodes, endpointConfig } from "../../../../lib/lfm3-fleet.mjs";
+import { fleetDisplayModel, discoverFleetNodes, endpointConfig } from "../../../../lib/lfm3-fleet.mjs";
 import { resolveFleetNodeCredential } from "../../../../lib/lfm3-credentials.mjs";
 
 // Private, read-only view of only explicitly admitted model candidates.
@@ -24,12 +24,12 @@ export async function GET() {
   try { nodes = endpointConfig(process.env.KIPNERTER_LFM3_ENDPOINTS); }
   catch { return Response.json({ error: "Invalid private fleet configuration." }, { status: 503, headers }); }
   if (nodes.length === 0)
-    return Response.json({ model: DISPLAY_MODEL, workers: [], note: "No LFM3 workers configured." }, { headers });
+    return Response.json({ model: fleetDisplayModel(nodes), workers: [], note: "No LFM3 workers configured." }, { headers });
   if (Date.now() >= cacheUntil) {
     if (!pending) {
       pending = discoverFleetNodes(nodes, { resolveToken: resolveFleetNodeCredential })
         .then(workers => {
-          cache = { model: DISPLAY_MODEL, workers,
+          cache = { model: fleetDisplayModel(nodes), workers,
             note: "Catalog-listed is not proof of generation. Served reflects this process only." };
           cacheUntil = Date.now() + 15000;
           return cache;
