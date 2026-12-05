@@ -3,13 +3,14 @@
  */
 import { readBoundedPortalSection } from "./portal-projection.mjs";
 
-const SECTIONS = Object.freeze(["overview", "models", "nodes", "traces", "sessions"]);
+const SECTIONS = Object.freeze(["overview", "models", "nodes", "traces", "sessions", "fleet-observations"]);
 const EMPTY = Object.freeze({
   overview: { integrations: [], status: "unavailable" },
   models: { models: [], status: "unavailable" },
   nodes: { nodes: [], status: "unavailable" },
   traces: { traces: [], status: "unavailable" },
   sessions: { sessions: [], status: "unavailable" },
+  "fleet-observations": { status: "unavailable", readonly: true },
 });
 
 export async function readSanitizedControlPlaneSnapshot(

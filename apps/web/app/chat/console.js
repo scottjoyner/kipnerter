@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import ChatComposer from "./ChatComposer";
+import FleetObservationsPanel from "./FleetObservationsPanel";
 import { answerFleetQuestion } from "../../lib/fleet-chat.mjs";
 import { snapshotExpired, canApplyPoll } from "../../lib/telemetry-freshness.mjs";
+import { filterTraceRows, resolveTraceSelection, traceDuration } from "../../lib/trace-view.mjs";
 
 const SECTIONS = [
   { id: "chat", icon: "◈", label: "Chat" },
@@ -25,14 +27,18 @@ function Badge({ status }) {
 function Empty({ title, detail }) {
   return <div className="empty-state"><div className="empty-icon">⌁</div><h3>{title}</h3><p>{detail}</p></div>;
 }
-export default function FleetConsole({ email }) {
-  const [tab, setTab] = useState("chat");
+export default function FleetConsole({ email, initialTab = "chat" }) {
+  const [tab, setTab] = useState(initialTab === "traces" ? "traces" : "chat");
   const [chatDraft, setChatDraft] = useState("");
   const [chatHistory, setChatHistory] = useState([]);
   const [data, setData] = useState({});
   const [errors, setErrors] = useState({});
   const [updated, setUpdated] = useState(null);
   const [connection, setConnection] = useState("connecting");
+  const [traceQuery, setTraceQuery] = useState("");
+  const [traceSource, setTraceSource] = useState("all");
+  const [traceOutcome, setTraceOutcome] = useState("all");
+  const [traceKey, setTraceKey] = useState(null);
   useEffect(() => {
     let stopped = false;
     let lastReceivedAt = 0;
@@ -117,17 +123,22 @@ export default function FleetConsole({ email }) {
   // These are observations from distinct systems, not a cryptographic trace join.
   const timeline = [
     ...traces.map(trace => ({
-      key: "assistx:" + trace.correlation_id, kind: "AssistX trace", id: trace.correlation_id,
+      key: "assistx:" + trace.correlation_id, source: "assistx", kind: "AssistX trace", id: trace.correlation_id,
       status: trace.outcome, count: trace.events, duration_ms: trace.duration_ms,
       time: Number(trace.last_ts_ms) || 0, verified: true,
     })),
     ...sessions.map(job => ({
-      key: "launcher:" + job.id, kind: human(job.agent) + " job", id: job.id,
+      key: "launcher:" + job.id, source: "launcher", kind: human(job.agent) + " job", id: job.id,
       status: job.status.toLowerCase(), model: job.model,
       time: Date.parse(job.created_utc) || 0, verified: false,
       hold: job.harvest_hold,
     })),
   ].sort((a, b) => b.time - a.time).slice(0, 50);
+  const visibleTraces = filterTraceRows(timeline, { query: traceQuery, source: traceSource, outcome: traceOutcome });
+  const selectedTrace = resolveTraceSelection(visibleTraces, traceKey);
+  useEffect(() => {
+    if (traceKey && !selectedTrace) setTraceKey(null);
+  }, [traceKey, selectedTrace]);
   return <div className="portal">
     <aside className="portal-sidebar">
       <a className="portal-logo" href="/">K<span>·</span><span className="portal-logo-text">KIPNERTER<small>UNIFIED FLEET</small></span></a>
@@ -217,19 +228,44 @@ export default function FleetConsole({ email }) {
         </>}
         {tab === "traces" && <>
           <div className="page-intro"><p className="section-kicker">OBSERVABILITY</p><h1>Live activity<span className="accent">.</span></h1><p>Automatically refreshed about every 15 seconds. AssistX trace IDs and launcher job IDs are different types of evidence, not a proven shared lineage.</p></div>
+          <FleetObservationsPanel snapshot={data["fleet-observations"]} />
           <section className="workspace-panel"><div className="panel-heading"><div><h2>Recent activity</h2><p>Metadata only · raw prompts and tool output are never forwarded.
             {data.traces?.status === "historical" ? " · Historical trace index; no recent execution observed." : ""}
             {data.traces?.last_event_at ? " · Latest event: " + new Date(data.traces.last_event_at).toLocaleString() : ""}
             </p></div>
             <Badge status={data.traces?.status === "live" && data.sessions?.status === "reported" ? "live" : "partial"}/></div>
-            {timeline.length ? <div className="data-list">{timeline.map(item => <div className="data-row" key={item.key}>
+            <div style={{display:"flex", flexWrap:"wrap", gap:12, padding:12}}>
+              <label>Search activity <input type="search" maxLength={128} value={traceQuery} onChange={event => setTraceQuery(event.target.value)} placeholder="ID, agent or model" /></label>
+              <label>Source <select value={traceSource} onChange={event => setTraceSource(event.target.value)}>
+                <option value="all">All sources</option><option value="assistx">AssistX</option><option value="launcher">Agent launcher</option>
+              </select></label>
+              <label>Outcome <select value={traceOutcome} onChange={event => setTraceOutcome(event.target.value)}>
+                <option value="all">All outcomes</option>{[...new Set(timeline.map(item => item.status))].sort().map(status => <option key={status} value={status}>{status}</option>)}
+              </select></label>
+              <span role="status">{visibleTraces.length} of {timeline.length} records</span>
+            </div>
+            {selectedTrace && <section aria-label="Selected activity details" style={{padding:16, borderTop:"1px solid currentColor"}}>
+              <button type="button" onClick={() => setTraceKey(null)}>Close details</button>
+              <h3>{selectedTrace.kind}</h3>
+              <dl>
+                <dt>Source-specific identifier</dt><dd className="trace-id">{selectedTrace.id}</dd>
+                <dt>Outcome</dt><dd>{selectedTrace.status}</dd>
+                <dt>Timestamp</dt><dd>{selectedTrace.time ? new Date(selectedTrace.time).toLocaleString() : "Unknown"}</dd>
+                <dt>Recorded events</dt><dd>{selectedTrace.count ?? "Unknown"}</dd>
+                <dt>Duration</dt><dd>{traceDuration(selectedTrace.duration_ms)}</dd>
+                <dt>Requested model</dt><dd>{selectedTrace.model || "Unknown"}</dd>
+              </dl>
+              <p>Metadata only. No verified cross-source join, per-event payload or token accounting is available from this feed.</p>
+            </section>}
+            {visibleTraces.length ? <div className="data-list">{visibleTraces.map(item => <div className="data-row" key={item.key}>
               <div><span className="row-main trace-id">{item.kind} · {item.id}</span>
               <small>{item.time ? new Date(item.time).toLocaleString() : "No timestamp"}
                 {item.model ? " · requested " + item.model : ""}
                 {item.count != null ? " · " + item.count + " events" : ""}
                 {item.hold ? " · archival hold" : ""}
                 {!item.verified ? " · uncorrelated job receipt" : ""}
-              </small></div><Badge status={item.status}/></div>)}</div> :
+              </small></div><Badge status={item.status}/><button type="button" aria-label={"Inspect " + item.kind + " " + item.id} onClick={() => setTraceKey(item.key)}>Details</button></div>)}</div> :
+              timeline.length ? <Empty title="No matching activity" detail="Change the search or filters to inspect other records."/> :
               <Empty title="No authenticated activity feed" detail="The private monitor-only fleet observer is unavailable. This page never synthesizes traces or uses AssistX execution credentials."/>}
           </section>
         </>}
