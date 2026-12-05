@@ -3,6 +3,7 @@
  * an arbitrary upstream JSON object to the browser.
  */
 import { boundedJson } from "./stream-utils.mjs";
+import { projectFleetObservations } from "./fleet-observations.mjs";
 
 const SECTION = Object.freeze({
   overview: { key: "integrations", limit: 12,
@@ -62,6 +63,7 @@ function runtimeNode(row) {
   return output;
 }
 export function projectControlPlaneSection(section, document) {
+  if (section === "fleet-observations") return projectFleetObservations(document);
   const spec = Object.hasOwn(SECTION, section) ? SECTION[section] : null;
   if (!spec || !isRecord(document)) throw new TypeError("unsupported control-plane section");
   const rows = document[spec.key];

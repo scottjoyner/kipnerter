@@ -28,6 +28,7 @@ def _observer_is_fresh(payload, path, now=None):
         "/v1/assistx-fleet": "assistx_local_inventory",
         "/v1/runtime-catalog": "lmstudio_native_catalog",
         "/v1/fleet-runtime": "fleet_runtime_inventory",
+        "/v1/fleet-observations": "fleet_observation_summary",
     }
     if path not in expected or not isinstance(payload, dict) or payload.get("source") != expected[path]:
         return False
@@ -284,3 +285,33 @@ async def agent_sessions(request: Request, response: Response):
         })
     return {"status": "reported", "source": "fleet-agent-launcher",
             "observer_observed_at": payload.get("observed_at"), "sessions": results}
+
+@router.get("/fleet-observations")
+async def fleet_observations(request: Request, response: Response):
+    _authorize(request, response)
+    payload = await _tailscale_read("/v1/fleet-observations")
+    if not isinstance(payload, dict):
+        return {"status": "unavailable", "readonly": True}
+    try:
+        return _project_fleet_observations(payload)
+    except (ValueError, TypeError, KeyError):
+        return {"status": "unavailable", "readonly": True}
+
+
+def _project_fleet_observations(payload):
+    """Validate the observer's transport contract independently at the gateway."""
+    from .fleet_observation_observer import validate
+    if set(payload) != {"source", "observed_at", "readonly", "streams", "agent_usage", "runtime_timing", "agent_scope", "timing_scope"} or payload["source"] != "fleet_observation_summary" or payload["readonly"] is not True:
+        raise ValueError("invalid observation response")
+    if not isinstance(payload["observed_at"], str):
+        raise ValueError("invalid observation stamp")
+    stamp = datetime.fromisoformat(payload["observed_at"].replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        raise ValueError("naive observation stamp")
+    generated = int(stamp.timestamp())
+    normalized = {"schema": "fleet-observation-summary.v1", "generated_s": generated,
+                  "scope": "observation-only", "streams": payload["streams"],
+                  "agent_usage": payload["agent_usage"], "runtime_timing": payload["runtime_timing"],
+                  "agent_scope": payload["agent_scope"], "timing_scope": payload["timing_scope"]}
+    result = validate(normalized)
+    return {"status": "reported", **result}
