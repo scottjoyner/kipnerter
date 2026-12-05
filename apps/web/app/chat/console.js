@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import ChatComposer from "./ChatComposer";
+import FleetObservationsPanel from "./FleetObservationsPanel";
 import { answerFleetQuestion } from "../../lib/fleet-chat.mjs";
 import { snapshotExpired, canApplyPoll } from "../../lib/telemetry-freshness.mjs";
 
@@ -39,7 +40,7 @@ export default function FleetConsole({ email }) {
     let generation = 0;
     async function refresh() {
       const ticket = ++generation;
-      const results = await Promise.all(["overview", "models", "nodes", "traces", "sessions"].map(async key => {
+      const results = await Promise.all(["overview", "models", "nodes", "traces", "sessions", "fleet-observations"].map(async key => {
         try {
           const response = await fetch(`/api/portal/${key}`, { cache: "no-store" });
           if (!response.ok) throw Error(`HTTP ${response.status}`);
@@ -217,6 +218,7 @@ export default function FleetConsole({ email }) {
         </>}
         {tab === "traces" && <>
           <div className="page-intro"><p className="section-kicker">OBSERVABILITY</p><h1>Live activity<span className="accent">.</span></h1><p>Automatically refreshed about every 15 seconds. AssistX trace IDs and launcher job IDs are different types of evidence, not a proven shared lineage.</p></div>
+          <FleetObservationsPanel snapshot={data["fleet-observations"]} />
           <section className="workspace-panel"><div className="panel-heading"><div><h2>Recent activity</h2><p>Metadata only · raw prompts and tool output are never forwarded.
             {data.traces?.status === "historical" ? " · Historical trace index; no recent execution observed." : ""}
             {data.traces?.last_event_at ? " · Latest event: " + new Date(data.traces.last_event_at).toLocaleString() : ""}
