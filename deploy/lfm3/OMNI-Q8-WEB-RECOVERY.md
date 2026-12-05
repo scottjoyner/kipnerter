@@ -8,8 +8,7 @@ must remain loopback port 3357. The model catalog check is not generation proof.
 Prerequisites: merged, fully qualified exact revision; independent authorization
 for this private endpoint roster; verified clean checkout at
 `~/git/kipnerter-omni-q8-release`; production Next.js build from that revision;
-existing resource guard PASS; Deathstar idle and serving the reviewed Q8 alias.
-Do not build, start, or switch services while the existing resource guard is HOLD.
+web-only admission PASS (root filesystem, memory, swap and I/O pressure); Deathstar idle and serving the reviewed Q8 alias. The generic heavy-job guard's 200 GiB secondary-SSD reserve is intentionally not applied to this 384 MiB web-only unit because its checkout, build output and runtime write only to the root filesystem. Do not relax the separate memory, swap, I/O or 64 GiB root reserve gates.
 
 Prepare a separate mode-0600 environment file at
 `~/.config/kipnerter/omni-q8-web.env` containing the exact merged SHA as
@@ -18,7 +17,7 @@ as `KIPNERTER_LFM3_ENDPOINTS`. Do not reuse or print browser credentials.
 
 Install the separate reviewed service under the user systemd directory, retain
 the previous unit/config untouched, and verify port 3357 has no competing owner.
-Start only the web-only unit after the guard passes. Do not enable the old model
+Run dependency installation and production build on the root filesystem under bounded memory and no-swap limits only when the web-only admission check passes. Start only the web-only unit after the same guard and exact-release preflight pass. Do not enable the old model
 or old web service. Check exact /api/release revision, /chat HTTP 200, real
 /api/chat/completions response with model LFM3 Omni 2B Q8 and a known synthetic
 answer, and the private Tailnet HTTPS path. Verify the old model stays stopped.
