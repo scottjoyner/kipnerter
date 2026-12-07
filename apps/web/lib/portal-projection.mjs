@@ -124,7 +124,8 @@ function projectFleetObservations(d) {
     const ss = d.streams.map(r => {
       const x = pick(r, ["stream","initial_coverage_s","observed_through_s","age_s","records_retained"]);
       if (!known.has(x.stream) || streams.has(x.stream) || !["initial_coverage_s","observed_through_s","age_s","records_retained"].every(k=>count(x[k])) ||
-          x.initial_coverage_s > x.observed_through_s || x.observed_through_s > observed/1000+10) throw Error("stream");
+          x.initial_coverage_s > x.observed_through_s || x.observed_through_s > observed/1000+10 ||
+          x.age_s !== Math.max(0, Math.floor(observed/1000) - x.observed_through_s)) throw Error("stream");
       streams.set(x.stream,x); return x;
     });
     const aa = d.agent_usage.map(r => {
