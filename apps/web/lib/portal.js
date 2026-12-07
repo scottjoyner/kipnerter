@@ -3,7 +3,7 @@ import { authOptions, authReady, isAllowed } from "./auth";
 import { readBoundedPortalSection } from "./portal-projection.mjs";
 import { privateJson } from "./private-response.mjs";
 
-const SECTIONS = new Set(["overview", "nodes", "models", "traces", "sessions"]);
+const SECTIONS = new Set(["overview", "nodes", "models", "traces", "sessions", "fleet-observations"]);
 export async function readPortal(section) {
   if (!SECTIONS.has(section)) return privateJson({ error: "not found" }, 404);
   if (!authReady) return privateJson({ error: "identity not configured" }, 503);

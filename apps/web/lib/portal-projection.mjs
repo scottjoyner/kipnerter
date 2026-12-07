@@ -62,6 +62,7 @@ function runtimeNode(row) {
   return output;
 }
 export function projectControlPlaneSection(section, document) {
+  if (section === "fleet-observations") return projectFleetObservations(document);
   const spec = Object.hasOwn(SECTION, section) ? SECTION[section] : null;
   if (!spec || !isRecord(document)) throw new TypeError("unsupported control-plane section");
   const rows = document[spec.key];
@@ -103,4 +104,49 @@ export function projectControlPlaneSection(section, document) {
 }
 export async function readBoundedPortalSection(section, response) {
   return projectControlPlaneSection(section, await boundedJson(response));
+}
+
+function projectFleetObservations(d) {
+  const unavailable = { status: "unavailable", readonly: true };
+  if (!isRecord(d) || d.status !== "reported" || d.readonly !== true ||
+      d.source !== "fleet_observation_summary") return unavailable;
+  const observed = Date.parse(d.observed_at);
+  if (!Number.isFinite(observed) || observed < Date.now()-90000 || observed > Date.now()+10000) return unavailable;
+  const safeLabel = v => typeof v === "string" && /^[A-Za-z0-9_.:/@+ -]{1,120}$/.test(v) && !v.startsWith("/");
+  const count = v => Number.isSafeInteger(v) && v >= 0 && v <= 1e14;
+  const known = new Set(["x1-370:hermes","x1-370:opencode","x1-370:opencode-isolated","xwing:hermes","xwing:opencode"]);
+  const streams = new Map();
+  const groups = new Set(), phases = new Set();
+  if (!Array.isArray(d.streams) || !d.streams.length || d.streams.length > 5 ||
+      !Array.isArray(d.agent_usage) || d.agent_usage.length > 256 ||
+      !Array.isArray(d.runtime_timing) || d.runtime_timing.length > 4) return unavailable;
+  try {
+    const ss = d.streams.map(r => {
+      const x = pick(r, ["stream","initial_coverage_s","observed_through_s","age_s","records_retained"]);
+      if (!known.has(x.stream) || streams.has(x.stream) || !["initial_coverage_s","observed_through_s","age_s","records_retained"].every(k=>count(x[k])) ||
+          x.initial_coverage_s > x.observed_through_s || x.observed_through_s > observed/1000+10 ||
+          x.age_s !== Math.max(0, Math.floor(observed/1000) - x.observed_through_s)) throw Error("stream");
+      streams.set(x.stream,x); return x;
+    });
+    const aa = d.agent_usage.map(r => {
+      const x = pick(r,["stream","kind","provider","model","records","input_tokens","output_tokens","api_calls","unknown_input","unknown_output"]);
+      const key = JSON.stringify([x.stream,x.kind,x.provider,x.model]);
+      if (!streams.has(x.stream) || groups.has(key) || x.kind !== (x.stream.endsWith(":hermes")?"session_cumulative":"assistant_message_usage") ||
+          !safeLabel(x.provider) || !safeLabel(x.model) || !["records","input_tokens","output_tokens","unknown_input","unknown_output"].every(k=>count(x[k])) ||
+          Math.max(x.unknown_input,x.unknown_output)>x.records || x.records>streams.get(x.stream).records_retained ||
+          (x.kind==="session_cumulative"?!count(x.api_calls):x.api_calls!==null)) throw Error("usage");
+      groups.add(key); return x;
+    });
+    const tt = d.runtime_timing.map(r => {
+      const x = pick(r,["host","phase","samples","reported_tokens","median_tokens_per_second","observed_s","model_attribution"]);
+      const key = x.host+":"+x.phase;
+      if (!["x1-370","xwing"].includes(x.host) || !["prompt","generation"].includes(x.phase) || phases.has(key) || x.model_attribution!==null ||
+          !["samples","reported_tokens","observed_s"].every(k=>count(x[k])) || x.observed_s>observed/1000+10 ||
+          typeof x.median_tokens_per_second!=="number" || !Number.isFinite(x.median_tokens_per_second) || x.median_tokens_per_second<0 || x.median_tokens_per_second>1e7) throw Error("timing");
+      phases.add(key); return x;
+    });
+    return {status:"reported",readonly:true,source:d.source,observed_at:d.observed_at,streams:ss,agent_usage:aa,runtime_timing:tt,
+      agent_scope:"Last 24h by record creation; Hermes counters cumulative by session; no cross-source sum.",
+      timing_scope:"Bounded log windows; timing phases are not request counts; model attribution unverified."};
+  } catch { return unavailable; }
 }

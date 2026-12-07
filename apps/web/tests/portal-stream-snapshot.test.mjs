@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 const origin = "http://127.0.0.1:13315";
 const key = "synthetic-telemetry-only-token";
 const source = {
+  "fleet-observations": { status: "unavailable", readonly: true },
   overview: { integrations: [{ id: "hermes", status: "healthy", local_status: "reported",
     raw_secrets: "CANARY_NEVER_LEAVE_PROCESS" }], readonly: true,
     observer_status: "reported", surprise_secret: "CANARY_NEVER_LEAVE_PROCESS" },
@@ -39,8 +40,8 @@ test("SSE applies the same whitelist as polling across every source", async () =
   for (const [name, raw] of Object.entries(source)) {
     assert.deepEqual(out[name], await readBoundedPortalSection(name, Response.json(raw)));
   }
-  assert.equal(seen.length, 5);
-  assert.deepEqual([...new Set(seen.map(s => s.url))].length, 5);
+  assert.equal(seen.length, 6);
+  assert.deepEqual([...new Set(seen.map(s => s.url))].length, 6);
   for (const { url, opts } of seen) {
     assert.ok(url.startsWith(origin + "/api/v1/control-plane/"));
     assert.equal(opts.cache, "no-store");
