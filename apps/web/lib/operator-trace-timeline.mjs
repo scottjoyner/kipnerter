@@ -13,11 +13,39 @@ const KINDS = new Set([
   "agentloop.run.invalid_result","agentloop.run.invalid_tool_result","agentloop.run.tool_rejected",
   "agentloop.run.budget_exhausted","agentloop.run.repeated_tool",
 ]);
-const PROFILES = new Set(["lfm3","inkling","qwen","ornith","omni"]);
+const PROFILES = new Set(["lfm3","inkling","qwen","ornith","omni","omni_text"]);
 const TOOLS = new Set(["knowledge.read","trace.read","fleet.read"]);
 const record = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const matches = (v, re) => typeof v === "string" && re.test(v);
 const count = (v, max=1e13) => Number.isSafeInteger(v) && v >= 0 && v <= max;
+
+const ROUTER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$(?![\s\S])/;
+const DIGEST = /^[0-9a-f]{64}$(?![\s\S])/;
+const RECEIPT_FIELDS = ["schema_version","source","hardware_attested","correlation_id","round",
+  "router_request_id","response_sha256","node_id","runtime_instance_id","model_instance_id",
+  "provider_model","artifact_fingerprint","usage","usage_source"];
+const BINDING_FIELDS = ["node_id","runtime_instance_id","model_instance_id","provider_model","artifact_fingerprint"];
+
+function projectCompletion(receipt, loop, correlation) {
+  if (!record(receipt) || Object.keys(receipt).length !== RECEIPT_FIELDS.length ||
+      !RECEIPT_FIELDS.every(k=>Object.hasOwn(receipt,k)) ||
+      receipt.schema_version !== 1 || receipt.source !== "trusted_broker_reported_completion" ||
+      receipt.hardware_attested !== false || !matches(correlation,CLAIM) ||
+      receipt.correlation_id !== correlation || receipt.round !== loop.round ||
+      receipt.model_instance_id !== loop.model_handle || !matches(receipt.router_request_id,ROUTER) ||
+      !matches(receipt.response_sha256,DIGEST) || !BINDING_FIELDS.every(k=>matches(receipt[k],MODEL))) return null;
+  const expected=loop.usage;
+  if (expected) {
+    if (receipt.usage_source !== "provider_reported" || !record(receipt.usage) ||
+        Object.keys(receipt.usage).length !== 3 ||
+        !["prompt_tokens","completion_tokens","total_tokens"].every(k=>Object.hasOwn(receipt.usage,k) && receipt.usage[k]===expected[k])) return null;
+  } else if (receipt.usage !== null || receipt.usage_source !== null) return null;
+  return {schema_version:1,source:"trusted_broker_reported_completion",hardware_attested:false,
+    correlation_id:correlation,round:loop.round,router_request_id:receipt.router_request_id,
+    response_sha256:receipt.response_sha256,
+    ...Object.fromEntries(BINDING_FIELDS.map(k=>[k,receipt[k]])),
+    usage:expected?{...expected}:null,usage_source:expected?"provider_reported":null};
+}
 
 export function projectOperatorTimeline(raw, expectedAccount, expectedCorrelation) {
   if (!record(raw) || !matches(expectedAccount, ID) || !matches(expectedCorrelation, ID) ||
@@ -26,6 +54,7 @@ export function projectOperatorTimeline(raw, expectedAccount, expectedCorrelatio
       typeof raw.truncated !== "boolean" || !Array.isArray(raw.events) || raw.events.length > 100) return null;
   let previous = -1;
   const events = [];
+  const routerIDs = new Set();
   for (const e of raw.events) {
     if (!record(e) || !count(e.ts_ms) || e.ts_ms < previous || !matches(e.event_type, EVENT)) return null;
     previous = e.ts_ms;
@@ -46,6 +75,13 @@ export function projectOperatorTimeline(raw, expectedAccount, expectedCorrelatio
             u.total_tokens !== u.prompt_tokens+u.completion_tokens) return null;
         loop.usage_source="provider_reported";
         loop.usage={prompt_tokens:u.prompt_tokens,completion_tokens:u.completion_tokens,total_tokens:u.total_tokens};
+      }
+      if (Object.hasOwn(a,"completion_evidence")) {
+        if (e.event_type !== "agentloop.inference.received") return null;
+        const receipt=projectCompletion(a.completion_evidence,loop,expectedCorrelation);
+        if (!receipt || routerIDs.has(receipt.router_request_id)) return null;
+        routerIDs.add(receipt.router_request_id);
+        if (!raw.truncated) loop.completion_evidence=receipt;
       }
       out.agent_loop=loop;
     }
