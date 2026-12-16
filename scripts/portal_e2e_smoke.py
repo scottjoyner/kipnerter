@@ -149,14 +149,21 @@ def run(real_observer, staging=False):
     ) as api:
         wait_for(f"http://127.0.0.1:{api_port}/health", api)
         with serving(
-            ["node", "node_modules/next/dist/bin/next", "start", "-p", str(web_port)],
+            ["node", "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", str(web_port)],
             ROOT / "apps/web", web_env,
         ) as web:
             base = f"http://127.0.0.1:{web_port}"
-            wait_for(base + "/chat", web)
-            code, page, _ = request(base + "/chat")
+            wait_for(base + "/fleet", web)
+            code, page, _ = request(base + "/fleet")
             if code != 200 or b"Sign in with Tailscale identity" not in page or b"Fleet login is not yet configured" in page:
                 raise AssertionError("Deployment-scoped NextAuth provider is not available")
+            for public_path in ("/", "/chat"):
+                code, public_page, _ = request(base + public_path)
+                if code != 200 or b"Message Kipnerter" not in public_page or b"LFM3-1.7B" not in public_page:
+                    raise AssertionError(f"Public LFM3 chat unavailable at {public_path}")
+                if b"Sign in with Tailscale identity" in public_page:
+                    raise AssertionError(f"Public chat unexpectedly exposes operator sign-in at {public_path}")
+            print("public / and /chat share LFM3 conversation; /fleet login remains separate")
             for url, source in (
                 (base + "/api/release", "kipnerter-web"),
                 (f"http://127.0.0.1:{api_port}/api/v1/release", "kipnerter-api"),
@@ -172,7 +179,29 @@ def run(real_observer, staging=False):
                 if "no-store" not in cache_control.lower():
                     raise AssertionError(f"Cacheable release identity: {source}")
             print("exact web/API synthetic release SHA verified")
+            from html.parser import HTMLParser
+            class Page(HTMLParser):
+                def __init__(self):
+                    super().__init__(); self.links=[]; self.selected=[]; self.active=False
+                def handle_starttag(self, tag, attrs):
+                    a=dict(attrs)
+                    if tag == "a": self.links.append(a.get("href", ""))
+                    if tag == "button" and "selected" in a.get("class", "").split(): self.active=True
+                def handle_endtag(self, tag):
+                    if tag == "button": self.active=False
+                def handle_data(self, data):
+                    if self.active: self.selected.append(data)
+            def parsed(raw):
+                page=Page(); page.feed(raw.decode()); return page
+            code, raw, _ = request(base + "/fleet?view=traces")
+            assert code == 200 and b"PRIVATE AI WORKSPACE" in raw
+            assert "/api/auth/signin/tailscale?callbackUrl=%2Ffleet%3Fview%3Dtraces" in parsed(raw).links
+            print("native trace deep link: fixed sign-in continuation PASS")
             cookie = make_cookie(web_env)
+            for suffix, expected in (("?view=traces", "Live traces"), ("", "Chat"), ("?view=unknown", "Chat")):
+                code, raw, _ = request(base + "/fleet" + suffix, cookie)
+                assert code == 200 and expected in "".join(parsed(raw).selected), (suffix, expected)
+            print("native trace handoff: authorized trace view and default chat selection PASS")
             for path in ("/api/portal/nodes", "/api/portal/traces", "/api/portal/live"):
                 code, _, _ = request(base + path)
                 if code != 401:

@@ -112,6 +112,7 @@ def test_api_reports_offhost_ssh_counts_but_never_infers_admission(monkeypatch):
     async def observe(path='/v1/nodes'):
         if path=='/v1/assistx-fleet':return {'source':'assistx_local_inventory','observed_at':now,'nodes':[],'models':[]}
         if path=='/v1/runtime-catalog':return {'source':'lmstudio_native_catalog','observed_at':now,'models':[]}
+        if path == "/v1/native-capacity": return None
         assert path=='/v1/fleet-runtime'
         data=record()
         data['nodes'][3]['native']={'status':'reported','catalog_entries':11,'loaded_instances':1}
