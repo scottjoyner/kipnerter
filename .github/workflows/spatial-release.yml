@@ -3,6 +3,7 @@ name: Spatial release candidate
 on:
   workflow_dispatch:
   push:
+    branches: [master]
     paths:
       - deploy/spatial-release.json
 
