@@ -25,6 +25,7 @@ install -m 0600 "$ROOT/apps/api/app/runtime_catalog_observer.py" "$DEST/app/"
 install -m 0600 "$ROOT/apps/api/app/fleet_runtime_observer.py" "$DEST/app/"
 install -m 0600 "$ROOT/apps/api/app/native_capacity_observer.py" "$DEST/app/"
 install -m 0600 "$ROOT/apps/api/app/fleet_observation_observer.py" "$DEST/app/"
+install -m 0600 "$ROOT/apps/api/app/private_preview_observer.py" "$DEST/app/"
 install -m 0700 "$ROOT/scripts/refresh_fleet_runtime_snapshot.py" "$DEST/"
 install -m 0700 "$ROOT/scripts/refresh_assistx_fleet_snapshot.py" "$DEST/"
 install -m 0700 "$ROOT/scripts/refresh_assistx_trace_snapshot.py" "$DEST/"
@@ -64,7 +65,7 @@ systemctl --user start kipnerter-runtime-publisher.service
 systemctl --user restart "$SERVICE"
 active=0
 for attempt in {1..15}; do
-  if systemctl --user is-active --quiet "$SERVICE" &&       [[ "$(curl -sS --max-time 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:8769/v1/nodes 2>/dev/null)" == 401 ]]; then
+  if systemctl --user is-active --quiet "$SERVICE" &&       [[ "$(curl -sS --max-time 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:8769/v1/nodes 2>/dev/null)" == 401 ]] && [[ "$(curl -sS --max-time 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:8769/v1/fleet-observations 2>/dev/null)" == 401 ]]; then
     active=1
     break
   fi
