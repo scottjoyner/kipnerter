@@ -45,3 +45,28 @@ def test_gateway_rejects_untrusted_origin():
     payload=obs.validate(fixture());payload["source"]="wrong"
     assert cp._observer_is_fresh(payload,"/v1/fleet-observations") is False
     with pytest.raises(ValueError):cp._project_fleet_observations(payload)
+
+
+@pytest.mark.parametrize("generated_offset,row_offset,valid", [
+    (-30,-20,True),(-30,-19,False),(5,10,True),(5,11,False),
+])
+@pytest.mark.parametrize("kind", ["stream", "timing"])
+def test_observation_clock_boundaries(generated_offset,row_offset,valid,kind):
+    now = 1_800_000_000
+    d = fixture()
+    generated = now + generated_offset
+    d["generated_s"] = generated
+    stream = d["streams"][0]
+    stream.update(initial_coverage_s=now-100, observed_through_s=generated,
+                  age_s=0)
+    d["runtime_timing"][0]["observed_s"] = generated
+    if kind == "stream":
+        stream.update(observed_through_s=now+row_offset,
+                      age_s=max(0,generated-now-row_offset))
+    else:
+        d["runtime_timing"][0]["observed_s"] = now+row_offset
+    if valid:
+        assert obs.validate(d,now)["readonly"] is True
+    else:
+        with pytest.raises(ValueError):
+            obs.validate(d,now)

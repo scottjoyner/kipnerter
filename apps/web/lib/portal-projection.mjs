@@ -129,7 +129,9 @@ function projectFleetObservations(d) {
   if (!isRecord(d) || d.status !== "reported" || d.readonly !== true ||
       d.source !== "fleet_observation_summary") return unavailable;
   const observed = Date.parse(d.observed_at);
-  if (!Number.isFinite(observed) || observed < Date.now()-90000 || observed > Date.now()+10000) return unavailable;
+  const now = Date.now();
+  const latestObservation = Math.min(observed, now)/1000+10;
+  if (!Number.isFinite(observed) || observed < now-90000 || observed > now+10000) return unavailable;
   const safeLabel = v => typeof v === "string" && /^[A-Za-z0-9_.:/@+ -]{1,120}$/.test(v) && !v.startsWith("/");
   const count = v => Number.isSafeInteger(v) && v >= 0 && v <= 1e14;
   const known = new Set(["x1-370:hermes","x1-370:opencode","x1-370:opencode-isolated","xwing:hermes","xwing:opencode"]);
@@ -142,7 +144,7 @@ function projectFleetObservations(d) {
     const ss = d.streams.map(r => {
       const x = pick(r, ["stream","initial_coverage_s","observed_through_s","age_s","records_retained"]);
       if (!known.has(x.stream) || streams.has(x.stream) || !["initial_coverage_s","observed_through_s","age_s","records_retained"].every(k=>count(x[k])) ||
-          x.initial_coverage_s > x.observed_through_s || x.observed_through_s > observed/1000+10 ||
+          x.initial_coverage_s > x.observed_through_s || x.observed_through_s > latestObservation ||
           x.age_s !== Math.max(0, Math.floor(observed/1000) - x.observed_through_s)) throw Error("stream");
       streams.set(x.stream,x); return x;
     });
@@ -159,7 +161,7 @@ function projectFleetObservations(d) {
       const x = pick(r,["host","phase","samples","reported_tokens","median_tokens_per_second","observed_s","model_attribution"]);
       const key = x.host+":"+x.phase;
       if (!["x1-370","xwing"].includes(x.host) || !["prompt","generation"].includes(x.phase) || phases.has(key) || x.model_attribution!==null ||
-          !["samples","reported_tokens","observed_s"].every(k=>count(x[k])) || x.observed_s>observed/1000+10 ||
+          !["samples","reported_tokens","observed_s"].every(k=>count(x[k])) || x.observed_s>latestObservation ||
           typeof x.median_tokens_per_second!=="number" || !Number.isFinite(x.median_tokens_per_second) || x.median_tokens_per_second<0 || x.median_tokens_per_second>1e7) throw Error("timing");
       phases.add(key); return x;
     });
