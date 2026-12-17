@@ -50,3 +50,12 @@ test("sparse message arrays cannot serialize null messages", () => {
   messages.length = 2;
   assert.throws(() => prepareStagedRequest({...input(), messages}));
 });
+
+test("staged histories must end in a user message, matching the native client", () => {
+  for (const role of ["system","assistant"]) {
+    assert.throws(() => prepareStagedRequest({...input(), messages:[{role,content:"fixture"}]}), /Invalid staged message/);
+    assert.throws(() => prepareStagedRequest({...input(), messages:[{role:"user",content:"question"},{role,content:"fixture"}]}), /Invalid staged message/);
+  }
+  const messages = [{role:"system",content:"context"},{role:"user",content:"first"},{role:"assistant",content:"reply"},{role:"user",content:"follow-up"}];
+  assert.deepEqual(JSON.parse(prepareStagedRequest({...input(),messages}).body).messages,messages);
+});

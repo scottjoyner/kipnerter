@@ -81,10 +81,25 @@ test("malformed rows, untrusted arrays and overlong response strings fail closed
 
 test("native capacity strips unapproved fields and does not imply routing", () => {
   const doc = structuredClone(fixtures.models);
-  doc.native_capacity = {observed_at:new Date().toISOString(),admission_applied:false,runtimes:[0,1,2,3].map(i=>({runtime_id:`runtime-${i}`,model_id:`model-${i}`,capacity_verified:true,parallel_slots:2,idle_slots:1,context_per_slot:16384,private_url:"never-export"}))};
+  doc.native_capacity = {observed_at:new Date().toISOString(),admission_applied:false,runtimes:Object.entries({"x1-lfm3":"lfm3-1.7b-x1-fast","x1-r9700-bonsai":"bonsai2-27b-r9700","xwing-ornith":"ornith-1.5-35b-rocm-128k-x2","deathstar-rx480":"deathstar-lfm3-omni-2b-q8-rx480"}).map(([runtime_id,model_id])=>({runtime_id,model_id,capacity_verified:true,parallel_slots:2,idle_slots:1,context_per_slot:16384,private_url:"never-export"}))};
   const out=projectControlPlaneSection("models",doc);
   assert.equal(out.native_capacity.runtimes[0].context_per_slot,16384);
   assert.doesNotMatch(JSON.stringify(out),/never-export/);
   doc.native_capacity.admission_applied=true;
   assert.throws(()=>projectControlPlaneSection("models",doc),/invalid native capacity/);
+});
+
+test("capacity projection rejects unrecognized runtime and model bindings", () => {
+  const pairs = {"x1-lfm3":"lfm3-1.7b-x1-fast","x1-r9700-bonsai":"bonsai2-27b-r9700","xwing-ornith":"ornith-1.5-35b-rocm-128k-x2","deathstar-rx480":"deathstar-lfm3-omni-2b-q8-rx480"};
+  const doc = structuredClone(fixtures.models);
+  doc.native_capacity = {observed_at:new Date().toISOString(),admission_applied:false,runtimes:Object.entries(pairs).map(([runtime_id,model_id])=>({runtime_id,model_id,capacity_verified:true,parallel_slots:2,idle_slots:1,context_per_slot:16384}))};
+  assert.equal(projectControlPlaneSection("models",doc).native_capacity.runtimes.length,4);
+  for (const fields of [{runtime_id:"unknown-runtime"},{model_id:"wrong-model"},{runtime_id:"constructor"},{runtime_id:"xwing-ornith",model_id:pairs["xwing-ornith"]}]) {
+    const invalid=structuredClone(doc);
+    Object.assign(invalid.native_capacity.runtimes[0],fields);
+    assert.throws(()=>projectControlPlaneSection("models",invalid),/invalid capacity identity/);
+  }
+  const reordered=structuredClone(doc);
+  reordered.native_capacity.runtimes.reverse();
+  assert.equal(projectControlPlaneSection("models",reordered).native_capacity.runtimes.length,4);
 });

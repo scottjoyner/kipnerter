@@ -61,15 +61,22 @@ function runtimeNode(row) {
   output.processes = runtimeEntry(row.processes, ["status", "llama_server_count", "lmstudio_child_count"]);
   return output;
 }
+// Keep this observation-only identity contract aligned with the gateway.
+const NATIVE_CAPACITY_MODELS = new Map([
+  ["x1-lfm3", "lfm3-1.7b-x1-fast"],
+  ["x1-r9700-bonsai", "bonsai2-27b-r9700"],
+  ["xwing-ornith", "ornith-1.5-35b-rocm-128k-x2"],
+  ["deathstar-rx480", "deathstar-lfm3-omni-2b-q8-rx480"],
+]);
 function nativeCapacity(value) {
   if (value === null) return null;
-  if (!isRecord(value) || value.admission_applied !== false || typeof value.observed_at !== "string" || !Array.isArray(value.runtimes) || value.runtimes.length !== 4) throw new TypeError("invalid native capacity");
+  if (!isRecord(value) || value.admission_applied !== false || typeof value.observed_at !== "string" || !Array.isArray(value.runtimes) || value.runtimes.length !== NATIVE_CAPACITY_MODELS.size) throw new TypeError("invalid native capacity");
   const age = Date.now() - Date.parse(value.observed_at);
   if (!Number.isFinite(age) || age > 660000 || age < -10000) return null;
   const seen = new Set();
   const runtimes = value.runtimes.map(row => {
     const r = pick(row, ["runtime_id", "model_id", "capacity_verified", "parallel_slots", "context_per_slot", "idle_slots"]);
-    if (typeof r.runtime_id !== "string" || !/^[a-z0-9-]{1,80}$/.test(r.runtime_id) || seen.has(r.runtime_id) || typeof r.model_id !== "string" || !/^[a-z0-9.-]{1,120}$/.test(r.model_id) || typeof r.capacity_verified !== "boolean") throw new TypeError("invalid capacity identity");
+    if (!NATIVE_CAPACITY_MODELS.has(r.runtime_id) || seen.has(r.runtime_id) || r.model_id !== NATIVE_CAPACITY_MODELS.get(r.runtime_id) || typeof r.capacity_verified !== "boolean") throw new TypeError("invalid capacity identity");
     seen.add(r.runtime_id);
     const counts = [r.parallel_slots, r.context_per_slot, r.idle_slots];
     if (r.capacity_verified ? (!counts.every(Number.isInteger) || r.parallel_slots < 1 || r.parallel_slots > 64 || r.context_per_slot < 1 || r.context_per_slot > 2000000 || r.idle_slots < 0 || r.idle_slots > r.parallel_slots) : counts.some(x => x !== null)) throw new TypeError("invalid slot capacity");
@@ -129,7 +136,9 @@ function projectFleetObservations(d) {
   if (!isRecord(d) || d.status !== "reported" || d.readonly !== true ||
       d.source !== "fleet_observation_summary") return unavailable;
   const observed = Date.parse(d.observed_at);
-  if (!Number.isFinite(observed) || observed < Date.now()-90000 || observed > Date.now()+10000) return unavailable;
+  const now = Date.now();
+  const latestObservation = Math.min(observed, now)/1000+10;
+  if (!Number.isFinite(observed) || observed < now-90000 || observed > now+10000) return unavailable;
   const safeLabel = v => typeof v === "string" && /^[A-Za-z0-9_.:/@+ -]{1,120}$/.test(v) && !v.startsWith("/");
   const count = v => Number.isSafeInteger(v) && v >= 0 && v <= 1e14;
   const known = new Set(["x1-370:hermes","x1-370:opencode","x1-370:opencode-isolated","xwing:hermes","xwing:opencode"]);
@@ -142,7 +151,7 @@ function projectFleetObservations(d) {
     const ss = d.streams.map(r => {
       const x = pick(r, ["stream","initial_coverage_s","observed_through_s","age_s","records_retained"]);
       if (!known.has(x.stream) || streams.has(x.stream) || !["initial_coverage_s","observed_through_s","age_s","records_retained"].every(k=>count(x[k])) ||
-          x.initial_coverage_s > x.observed_through_s || x.observed_through_s > observed/1000+10 ||
+          x.initial_coverage_s > x.observed_through_s || x.observed_through_s > latestObservation ||
           x.age_s !== Math.max(0, Math.floor(observed/1000) - x.observed_through_s)) throw Error("stream");
       streams.set(x.stream,x); return x;
     });
@@ -159,7 +168,7 @@ function projectFleetObservations(d) {
       const x = pick(r,["host","phase","samples","reported_tokens","median_tokens_per_second","observed_s","model_attribution"]);
       const key = x.host+":"+x.phase;
       if (!["x1-370","xwing"].includes(x.host) || !["prompt","generation"].includes(x.phase) || phases.has(key) || x.model_attribution!==null ||
-          !["samples","reported_tokens","observed_s"].every(k=>count(x[k])) || x.observed_s>observed/1000+10 ||
+          !["samples","reported_tokens","observed_s"].every(k=>count(x[k])) || x.observed_s>latestObservation ||
           typeof x.median_tokens_per_second!=="number" || !Number.isFinite(x.median_tokens_per_second) || x.median_tokens_per_second<0 || x.median_tokens_per_second>1e7) throw Error("timing");
       phases.add(key); return x;
     });

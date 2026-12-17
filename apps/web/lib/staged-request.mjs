@@ -41,6 +41,7 @@ export function prepareStagedRequest({requestId, modelHandle, messages, temperat
     }
     return {role: message.role, content: message.content};
   });
+  if (copy.at(-1).role !== "user") throw new TypeError("Invalid staged message: final role must be user");
   const body = JSON.stringify({request_id: requestId, model_handle: modelHandle,
     messages: copy, temperature, max_tokens: maxTokens, stream: false});
   if (utf8.encode(body).length > MAX_BYTES) throw new TypeError("Staged request too large");

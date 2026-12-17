@@ -28,3 +28,19 @@ test("coverage counts preserve missing input and output independently",()=>{
   const row=check(d).agent_usage[0];assert.equal(row.unknown_input,1);assert.equal(row.unknown_output,0);
   d.agent_usage[0].unknown_output=2;assert.equal(check(d).status,"unavailable");
 });
+
+test("observation clock boundaries use both snapshot and reader clocks", t => {
+  const now=1800000000;
+  t.mock.method(Date,"now",()=>now*1000);
+  for (const [generatedOffset,rowOffset,valid] of [[-30,-20,true],[-30,-19,false],[5,10,true],[5,11,false]]) {
+    for (const kind of ["stream","timing"]) {
+      const d=structuredClone(payload), generated=now+generatedOffset;
+      d.observed_at=new Date(generated*1000).toISOString();
+      for (const row of d.streams) Object.assign(row,{initial_coverage_s:now-100,observed_through_s:generated,age_s:0});
+      d.runtime_timing[0].observed_s=generated;
+      if(kind==="stream") Object.assign(d.streams[0],{observed_through_s:now+rowOffset,age_s:Math.max(0,generated-now-rowOffset)});
+      else d.runtime_timing[0].observed_s=now+rowOffset;
+      assert.equal(check(d).status,valid?"reported":"unavailable",`${kind} ${generatedOffset} ${rowOffset}`);
+    }
+  }
+});

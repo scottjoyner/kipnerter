@@ -83,3 +83,28 @@ def test_live_http_endpoint_bearer_guard_and_allowlist(monkeypatch):
         server.shutdown()
         worker.join(timeout=3)
         server.server_close()
+
+
+def test_installer_contains_all_dispatcher_dependencies(tmp_path):
+    """Recreate the installed package from the literal install manifest."""
+    import re
+    import shutil
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[3]
+    script = (root / "scripts/install-telemetry-observer.sh").read_text()
+    modules = re.findall(r'install -m 0600 "\$ROOT/apps/api/app/([a-z_]+\.py)" "\$DEST/app/"', script)
+    assert modules and len(modules) == len(set(modules))
+    package = tmp_path / "app"
+    package.mkdir(mode=0o700)
+    (package / "__init__.py").touch(mode=0o600)
+    for name in modules:
+        target = package / name
+        shutil.copyfile(root / "apps/api/app" / name, target)
+        target.chmod(0o600)
+    check = subprocess.run(
+        [sys.executable, "-B", "-c", "from app.tailnet_observer import Handler"],
+        cwd=tmp_path, env={"PATH": "/usr/bin:/bin"},
+        capture_output=True, text=True, timeout=5)
+    assert check.returncode == 0, check.stderr
+    assert "/v1/fleet-observations" in script

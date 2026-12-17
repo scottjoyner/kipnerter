@@ -17,12 +17,13 @@ def validate(data,now=None):
  if data['schema']!='fleet-observation-summary.v1' or not num(data['generated_s']) or not now-90<=data['generated_s']<=now+10:raise ValueError('stale snapshot')
  for name in ('scope','agent_scope','timing_scope'):
   if not isinstance(data[name],str) or len(data[name])>300:raise ValueError('invalid scope')
+ latest_observation=min(now,data['generated_s'])+10
  streams={};groups=set();timings=set()
  if not isinstance(data['streams'],list) or not 1<=len(data['streams'])<=len(STREAMS):raise ValueError('stream count')
  for r in data['streams']:
   exact(r,('stream','initial_coverage_s','observed_through_s','age_s','records_retained'))
   s=r['stream']
-  if s not in STREAMS or s in streams or not all(num(r[k]) for k in ('initial_coverage_s','observed_through_s','age_s','records_retained')) or not r['initial_coverage_s']<=r['observed_through_s']<=now+10:raise ValueError('stream bounds')
+  if s not in STREAMS or s in streams or not all(num(r[k]) for k in ('initial_coverage_s','observed_through_s','age_s','records_retained')) or not r['initial_coverage_s']<=r['observed_through_s']<=latest_observation:raise ValueError('stream bounds')
   if r['age_s']!=max(0,data['generated_s']-r['observed_through_s']):raise ValueError('age mismatch')
   streams[s]=r
  if not isinstance(data['agent_usage'],list) or len(data['agent_usage'])>256:raise ValueError('agent count')
@@ -41,7 +42,7 @@ def validate(data,now=None):
   key=(r['host'],r['phase'])
   if r['host'] not in HOSTS or r['phase'] not in ('prompt','generation') or key in timings or r['model_attribution'] is not None:raise ValueError('unsupported attribution')
   timings.add(key)
-  if not all(num(r[k]) for k in ('samples','reported_tokens','observed_s')) or r['observed_s']>now+10:raise ValueError('runtime counters')
+  if not all(num(r[k]) for k in ('samples','reported_tokens','observed_s')) or r['observed_s']>latest_observation:raise ValueError('runtime counters')
   v=r['median_tokens_per_second']
   if type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=10**7:raise ValueError('runtime rate')
  return {'source':'fleet_observation_summary','observed_at':datetime.fromtimestamp(data['generated_s'],timezone.utc).isoformat(),'readonly':True,'streams':data['streams'],'agent_usage':data['agent_usage'],'runtime_timing':data['runtime_timing'],'agent_scope':'Last 24h by record creation; Hermes counters cumulative by session; no cross-source sum.','timing_scope':'Bounded log windows; timing phases are not request counts; model attribution unverified.'}
