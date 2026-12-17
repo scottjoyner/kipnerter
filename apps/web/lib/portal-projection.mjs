@@ -61,15 +61,22 @@ function runtimeNode(row) {
   output.processes = runtimeEntry(row.processes, ["status", "llama_server_count", "lmstudio_child_count"]);
   return output;
 }
+// Keep this observation-only identity contract aligned with the gateway.
+const NATIVE_CAPACITY_MODELS = new Map([
+  ["x1-lfm3", "lfm3-1.7b-x1-fast"],
+  ["x1-r9700-bonsai", "bonsai2-27b-r9700"],
+  ["xwing-ornith", "ornith-1.5-35b-rocm-128k-x2"],
+  ["deathstar-rx480", "deathstar-lfm3-omni-2b-q8-rx480"],
+]);
 function nativeCapacity(value) {
   if (value === null) return null;
-  if (!isRecord(value) || value.admission_applied !== false || typeof value.observed_at !== "string" || !Array.isArray(value.runtimes) || value.runtimes.length !== 4) throw new TypeError("invalid native capacity");
+  if (!isRecord(value) || value.admission_applied !== false || typeof value.observed_at !== "string" || !Array.isArray(value.runtimes) || value.runtimes.length !== NATIVE_CAPACITY_MODELS.size) throw new TypeError("invalid native capacity");
   const age = Date.now() - Date.parse(value.observed_at);
   if (!Number.isFinite(age) || age > 660000 || age < -10000) return null;
   const seen = new Set();
   const runtimes = value.runtimes.map(row => {
     const r = pick(row, ["runtime_id", "model_id", "capacity_verified", "parallel_slots", "context_per_slot", "idle_slots"]);
-    if (typeof r.runtime_id !== "string" || !/^[a-z0-9-]{1,80}$/.test(r.runtime_id) || seen.has(r.runtime_id) || typeof r.model_id !== "string" || !/^[a-z0-9.-]{1,120}$/.test(r.model_id) || typeof r.capacity_verified !== "boolean") throw new TypeError("invalid capacity identity");
+    if (!NATIVE_CAPACITY_MODELS.has(r.runtime_id) || seen.has(r.runtime_id) || r.model_id !== NATIVE_CAPACITY_MODELS.get(r.runtime_id) || typeof r.capacity_verified !== "boolean") throw new TypeError("invalid capacity identity");
     seen.add(r.runtime_id);
     const counts = [r.parallel_slots, r.context_per_slot, r.idle_slots];
     if (r.capacity_verified ? (!counts.every(Number.isInteger) || r.parallel_slots < 1 || r.parallel_slots > 64 || r.context_per_slot < 1 || r.context_per_slot > 2000000 || r.idle_slots < 0 || r.idle_slots > r.parallel_slots) : counts.some(x => x !== null)) throw new TypeError("invalid slot capacity");
